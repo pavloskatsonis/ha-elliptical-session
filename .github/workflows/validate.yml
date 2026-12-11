@@ -9,7 +9,7 @@ jobs:
   hassfest:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: home-assistant/actions/hassfest@master
 
   hacs:
@@ -23,9 +23,15 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      - run: pip install pytest-homeassistant-custom-component
+      - name: Install Home Assistant test harness
+        run: pip install pytest-homeassistant-custom-component
+      - name: Install the frontend package that this Home Assistant version needs
+        run: |
+          REQ=$(python -c "import json, importlib.util, pathlib; p = pathlib.Path(importlib.util.find_spec('homeassistant').origin).parent / 'components/frontend/manifest.json'; print(next(r for r in json.load(open(p))['requirements'] if r.startswith('home-assistant-frontend')))")
+          echo "Installing $REQ"
+          pip install "$REQ"
       - run: pytest -q
