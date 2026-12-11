@@ -209,7 +209,12 @@ class EllipticalSessionOptionsFlow(OptionsFlow):
                 ),
             }
         )
-        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
+        return self.async_show_form(
+            step_id="init",
+            data_schema=schema,
+            errors=errors,
+            description_placeholders={"nc_url_example": "https://cloud.example.com"},
+        )
 
     async def _test_nextcloud(self, nc: dict[str, Any]) -> dict[str, str]:
         url = nc.get(CONF_NC_URL, "")

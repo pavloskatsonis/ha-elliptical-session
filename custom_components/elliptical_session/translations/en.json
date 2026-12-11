@@ -68,7 +68,7 @@
               "nc_skip_hostname": "Skip the hostname check"
             },
             "data_description": {
-              "nc_url": "e.g. https://cloud.example.com or https://192.168.1.20",
+              "nc_url": "The address you open Nextcloud at, e.g. {nc_url_example}",
               "nc_password": "Create one under Personal settings → Security. Leave empty when editing to keep the stored one.",
               "nc_folder": "Created if it doesn't exist.",
               "nc_ca_file": "For a private or self-signed certificate: path of its PEM file in Home Assistant, e.g. /config/nextcloud.pem.",
@@ -79,7 +79,7 @@
       }
     },
     "error": {
-      "invalid_url": "The address must start with https:// or http://.",
+      "invalid_url": "Enter the full address, starting with https (or http).",
       "missing_login": "Enter the username and an app password.",
       "ca_file": "The certificate file wasn't found or isn't a valid PEM file.",
       "ssl_error": "The server's certificate couldn't be verified with the certificate file. Check that it's your Nextcloud's certificate (or the CA that issued it). The log has the exact reason.",

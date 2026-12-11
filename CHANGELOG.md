@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.3
+- Translation strings no longer contain an example URL; it's passed as a placeholder (hassfest).
+
 ## 1.3.2
 - Integration icon (shown in Home Assistant 2026.3 and newer).
 - README: screenshot, requirements, compatibility, troubleshooting, one-click HACS button.
