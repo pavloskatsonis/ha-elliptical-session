@@ -1,11 +1,19 @@
 # Elliptical Session
 
-A Home Assistant integration and dashboard card for ellipticals (cross trainers) that
-speak Bluetooth FTMS, through the
-[Fitness Machine Service integration](https://github.com/dudanov/hassio-ftms).
+[![Validate](https://github.com/pavloskatsonis/ha-elliptical-session/actions/workflows/validate.yml/badge.svg)](https://github.com/pavloskatsonis/ha-elliptical-session/actions/workflows/validate.yml)
+[![GitHub release](https://img.shields.io/github/v/release/pavloskatsonis/ha-elliptical-session)](https://github.com/pavloskatsonis/ha-elliptical-session/releases)
+[![HACS custom repository](https://img.shields.io/badge/HACS-custom-41BDF5.svg)](https://hacs.xyz/docs/faq/custom_repositories)
 
-Ellipticals like the Zipro iConsole+ blank their own screen while connected, so the whole
-session runs from Home Assistant:
+Programs, heart-rate zones, session history and a dashboard card for **ellipticals (cross
+trainers) with a Bluetooth FTMS console**, in Home Assistant. It builds on the
+[Fitness Machine Service (FTMS) integration](https://github.com/dudanov/hassio-ftms),
+which connects to the machine. This integration runs the sessions.
+
+![The card during a Rolling hills session](docs/screenshot.png)
+*The card during a session, on a tablet. On a phone, the graphs move below the controls. (Screenshot with sample data.)*
+
+Many FTMS consoles, such as the Zipro iConsole+, blank their own screen while an app is
+connected, so the whole session runs from Home Assistant:
 
 - **Live session:** clock, time left, level, power, cadence, speed, distance, kcal.
 - **Controls:** Start / Pause / Stop, and −/+ level.
@@ -29,9 +37,30 @@ session runs from Home Assistant:
   and/or your Nextcloud.
 - **Logbook entry per session:** program, time, km, kcal and heart rate.
 
+## Requirements
+
+- **Home Assistant:** developed and tested on 2026.2. It should work from 2025.1 on, but
+  that's untested. The integration's icon shows from 2026.3.
+- The **[Fitness Machine Service integration](https://github.com/dudanov/hassio-ftms)**,
+  set up for your elliptical. Choose the *Cross trainer* type if the setup asks.
+- **Bluetooth in Home Assistant** that reaches the machine: the host's adapter or an
+  ESPHome Bluetooth proxy nearby.
+- Optional: a heart-rate sensor in Home Assistant, e.g. a band or chest strap.
+
+### Compatibility
+
+Tested with a **Zipro elliptical with an iConsole+ console**, which reports itself as an
+indoor bike but sends cross-trainer data. Other FTMS cross trainers and bikes should work
+if the FTMS integration gives them *Time elapsed* and *Resistance level* sensors and a
+*Target resistance* control. Reports for other machines are welcome in the issues, whether
+it works or not.
+
 ## Install
 
-1. In HACS: **⋮ → Custom repositories**, add this repository's URL, type **Integration**.
+[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=pavloskatsonis&repository=ha-elliptical-session&category=integration)
+
+1. Click the button above. Or, in HACS, go to **⋮ → Custom repositories**, add
+   `https://github.com/pavloskatsonis/ha-elliptical-session`, type **Integration**.
 2. Install **Elliptical Session** and restart Home Assistant.
 3. Go to **Settings → Devices & services → Add integration → Elliptical Session**, and fill in:
    - **Elliptical:** your FTMS device.
@@ -105,7 +134,7 @@ enable a destination later, the sessions you've already recorded are exported th
 
 Under **Configure → Save sessions to Nextcloud**:
 
-- **Nextcloud address:** e.g. `https://192.168.100.10`.
+- **Nextcloud address:** e.g. `https://cloud.example.com` or `https://192.168.1.20`.
 - **Username** and an **app password**. Create one under Nextcloud's Personal settings →
   Security, e.g. named "Home Assistant".
 - **Folder:** default `Fitness/Elliptical`. It's created if it doesn't exist.
@@ -134,6 +163,24 @@ Assistant may not notice the wake-up. In that case, press Start.
 
 Both behaviours can be switched off under the integration's **Configure**.
 
+## Troubleshooting
+
+- **Start says it couldn't connect.** Wake the console (press a key or pedal), close the
+  console's own app on your phone, then try again. Most FTMS consoles accept only one
+  Bluetooth connection at a time.
+- **The program doesn't change the resistance.** Check that the FTMS device has a *Target
+  resistance* control. Some consoles report resistance but don't accept commands.
+- **"FTMS entities not found" in the log.** Enable the listed sensors on the FTMS device,
+  under its entities.
+- **No heart rate.** Select the sensor under **Configure**. Bands such as the Mi Band 6 only
+  broadcast heart rate during a workout started on the band.
+- **Nextcloud: "certificate couldn't be verified".** Use your server's certificate (or the
+  CA that issued it) as a PEM file. If the message says the address isn't listed, tick
+  **Skip the hostname check**. The log has the exact reason.
+
+Please include the log lines that mention `elliptical_session` when you open an
+[issue](https://github.com/pavloskatsonis/ha-elliptical-session/issues).
+
 ## Development
 
 ```bash
@@ -141,6 +188,11 @@ pip install pytest-homeassistant-custom-component
 pytest
 ```
 
-The tests run the integration against a simulated elliptical. They cover start/connect,
-the program runner, pause handling, the heart-rate program, zones, auto-disconnect and
-settings persistence.
+The tests run the integration against a simulated elliptical and Bluetooth stack, and a
+small WebDAV server standing in for Nextcloud. See [CHANGELOG.md](CHANGELOG.md) for what
+changed in each version.
+
+---
+
+This is a personal project, not affiliated with Zipro, iConsole or Nextcloud. It's MIT
+licensed, see [LICENSE](LICENSE).

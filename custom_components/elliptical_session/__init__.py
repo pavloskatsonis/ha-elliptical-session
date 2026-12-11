@@ -8,7 +8,7 @@ import voluptuous as vol
 
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 import homeassistant.helpers.config_validation as cv
@@ -36,7 +36,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     def _controller(call: ServiceCall) -> SessionController:
         entries = [
-            e for e in hass.config_entries.async_loaded_entries(DOMAIN)
+            e for e in [e for e in hass.config_entries.async_entries(DOMAIN) if e.state is ConfigEntryState.LOADED]
             if not call.data.get("entry_id") or e.entry_id == call.data["entry_id"]
         ]
         if not entries:

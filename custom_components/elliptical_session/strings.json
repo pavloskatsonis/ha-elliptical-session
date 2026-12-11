@@ -68,7 +68,7 @@
               "nc_skip_hostname": "Skip the hostname check"
             },
             "data_description": {
-              "nc_url": "e.g. https://192.168.100.10",
+              "nc_url": "e.g. https://cloud.example.com or https://192.168.1.20",
               "nc_password": "Create one under Personal settings → Security. Leave empty when editing to keep the stored one.",
               "nc_folder": "Created if it doesn't exist.",
               "nc_ca_file": "For a private or self-signed certificate: path of its PEM file in Home Assistant, e.g. /config/nextcloud.pem.",

@@ -1,0 +1,33 @@
+# Changelog
+
+## 1.3.2
+- Integration icon (shown in Home Assistant 2026.3 and newer).
+- README: screenshot, requirements, compatibility, troubleshooting, one-click HACS button.
+- Works with Home Assistant versions without `async_loaded_entries`.
+
+## 1.3.1
+- Nextcloud: private-CA and self-signed certificates are accepted under Python 3.13
+  (Home Assistant 2025+). Signature, chain, expiry and hostname are still verified.
+- A clearer error when the certificate doesn't list the server's address. The exact TLS
+  error goes to the log.
+
+## 1.3.0
+- Choose export formats (TCX, CSV) and destinations (local folder, Nextcloud).
+- A separate retry queue and status per destination.
+- Earlier sessions are exported when a destination is enabled later.
+
+## 1.2.0
+- Every session is recorded per second and kept permanently.
+- History list on the card; tap a session to see its graphs.
+- Export to Nextcloud as TCX and CSV over WebDAV.
+
+## 1.1.0
+- Connects when the console wakes up, and starts a session when you begin pedalling.
+  Both can be switched off.
+
+## 1.0.1
+- "Connecting…" feedback on Start, and a hint to wake the console.
+
+## 1.0.0
+- First release: programs, heart-rate program and zones, session graphs, connect on Start
+  with auto-disconnect, and a logbook entry per session.

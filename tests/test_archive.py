@@ -125,7 +125,7 @@ class FakeNextcloud:
 
     async def handle(self, request: web.Request) -> web.Response:
         auth = request.headers.get("Authorization", "")
-        if auth != "Basic " + base64.b64encode(f"pavlos:{self.password}".encode()).decode():
+        if auth != "Basic " + base64.b64encode(f"athlete:{self.password}".encode()).decode():
             return web.Response(status=401)
         path = request.match_info.get("path", "")
         if request.method == "PROPFIND":
@@ -157,7 +157,7 @@ async def _configure(hass, c, url, password, ftms, formats=("tcx", "csv"), dests
     export = {"export_formats": list(formats), "export_destinations": list(dests)}
     if local_dir:
         export["local_dir"] = local_dir
-    nc = {"nc_url": url, "nc_user": "pavlos", "nc_password": password,
+    nc = {"nc_url": url, "nc_user": "athlete", "nc_password": password,
           "nc_folder": "Fitness/Elliptical", "nc_skip_hostname": False} if url else {}
     return await hass.config_entries.options.async_configure(
         result["flow_id"],

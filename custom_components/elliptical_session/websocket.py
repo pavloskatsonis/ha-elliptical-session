@@ -7,6 +7,7 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.components import websocket_api
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
@@ -19,7 +20,7 @@ def async_register(hass: HomeAssistant) -> None:
 
 
 def _controller(hass: HomeAssistant, entry_id: str | None):
-    for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+    for entry in [e for e in hass.config_entries.async_entries(DOMAIN) if e.state is ConfigEntryState.LOADED]:
         if not entry_id or entry.entry_id == entry_id:
             return entry.runtime_data
     return None
