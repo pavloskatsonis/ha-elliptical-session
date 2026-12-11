@@ -8,7 +8,7 @@
  *   graph: true                         # optional, session graphs
  */
 
-const CARD_VERSION = "2.0.0";
+const CARD_VERSION = "2.2.0";
 const DOMAIN = "elliptical_session";
 const MAX_LEVEL = 32;
 
@@ -124,9 +124,11 @@ class EllipticalCard extends HTMLElement {
       this._render();
     }
     this._syncStream();
+    this._syncHistory();
   }
 
   connectedCallback() {
+    this._histKey = null;
     if (this._hass) this._syncStream();
   }
 
@@ -212,6 +214,109 @@ class EllipticalCard extends HTMLElement {
       this._raf = null;
       this._render();
     });
+  }
+
+  // ---------- session history ----------
+  _syncHistory() {
+    const a = this._attrs();
+    const count = Number(a.sessions) || 0;
+    const key = `${count}|${this._histLimit || 10}|${a.nextcloud}`;
+    if (!this._hass || !this._entryId || key === this._histKey) return;
+    this._histKey = key;
+    if (!count) {
+      this._history = [];
+      return;
+    }
+    this._hass
+      .callWS({ type: `${DOMAIN}/sessions`, entry_id: this._entryId, limit: this._histLimit || 10 })
+      .then((r) => {
+        this._history = r.sessions || [];
+        this._histTotal = r.total || this._history.length;
+        this._scheduleRender();
+      })
+      .catch((e) => console.warn("elliptical-card: history", e));
+  }
+
+  async _openSession(id) {
+    if (this._histView && this._histView.id === id) return;
+    try {
+      const r = await this._hass.callWS({ type: `${DOMAIN}/session`, entry_id: this._entryId, session_id: id });
+      const series = { hr: [], cad: [], pow: [], res: [] };
+      for (const x of r.samples || []) {
+        const t = x[0] * 1000;
+        series.hr.push([t, x[2]]);
+        series.cad.push([t, x[3]]);
+        series.pow.push([t, x[4]]);
+        series.res.push([t, x[8]]);
+      }
+      const sm = r.summary;
+      const last = r.samples && r.samples.length ? r.samples[r.samples.length - 1][0] : sm.end;
+      this._histView = {
+        id,
+        series,
+        win: { start: sm.start * 1000, end: (sm.end || last) * 1000 },
+        hrBand: false,
+        closable: true,
+        label: `${this._fmtDay(sm.start)} · ${sm.program}`,
+      };
+      this._hoverF = null;
+      this._render();
+    } catch (e) {
+      console.warn("elliptical-card: session", e);
+    }
+  }
+
+  _fmtDay(ts) {
+    const d = new Date(ts * 1000);
+    return `${d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} ${d.toLocaleTimeString(
+      undefined,
+      { hour: "2-digit", minute: "2-digit" }
+    )}`;
+  }
+
+  _historyList() {
+    const list = this._history || [];
+    if (!list.length) return "";
+    const a = this._attrs();
+    const dests = Array.isArray(a.exports) ? a.exports : [];
+    const status = a.export_status || {};
+    const NAMES = { local: "local folder", nextcloud: "Nextcloud" };
+    const ncLine = dests
+      .map((d) => {
+        const st = status[d] || "pending";
+        if (st === "ok") return `<span class="ncok">saved to ${NAMES[d] || d}</span>`;
+        if (st === "pending") return `<span>saving to ${NAMES[d] || d}…</span>`;
+        return `<span class="ncerr">${NAMES[d] || d}: ${st.replace("error: ", "").replace(/_/g, " ")} · will retry</span>`;
+      })
+      .join(" · ");
+    const rows = list
+      .map((s) => {
+        const km = s.distance_m != null ? `${(s.distance_m / 1000).toFixed(2)} km` : "";
+        const kcal = s.energy_kcal != null ? `${s.energy_kcal} kcal` : "";
+        const hr = s.hr_avg ? `♥ ${s.hr_avg}` : "";
+        const meta = [fmtTime(s.active_seconds), km, kcal, hr].filter(Boolean).join(" · ");
+        const sel = this._histView && this._histView.id === s.id ? "sel" : "";
+        const missing = dests.filter((d) => !(s.exported && s.exported[d]));
+        const wait = missing.length
+          ? `<span class="hwait" title="not yet saved to ${missing.map((d) => NAMES[d] || d).join(" and ")}">⏳</span>`
+          : "";
+        return `<button class="hrow ${sel}" data-action="history" data-id="${s.id}">
+            <span class="hd">${this._fmtDay(s.start)}</span>
+            <span class="hp">${s.program}${wait}</span>
+            <span class="hm">${meta}</span>
+          </button>`;
+      })
+      .join("");
+    const more =
+      (this._histTotal || 0) > list.length
+        ? `<a class="lnk" data-action="history-more">show more (${this._histTotal - list.length})</a>`
+        : "";
+    return `
+      <div class="hist">
+        <div class="gtitle">History · ${this._histTotal || list.length} sessions ${ncLine ? "· " + ncLine : ""}</div>
+        ${rows}
+        ${more}
+      </div>`;
   }
 
   _onHover(ev) {
@@ -346,6 +451,16 @@ class EllipticalCard extends HTMLElement {
       }
       case "chart":
         return this._editCustom(ev, el, m);
+      case "history":
+        return this._openSession(el.dataset.id);
+      case "history-close":
+        this._histView = null;
+        this._hoverF = null;
+        return this._render();
+      case "history-more":
+        this._histLimit = (this._histLimit || 10) + 20;
+        this._histKey = null;
+        return this._syncHistory();
       case "segments": {
         const lv = m.levels.slice();
         if (Number(el.dataset.delta) > 0 && lv.length < 60) lv.push(lv.length ? lv[lv.length - 1] : 8);
@@ -503,15 +618,25 @@ class EllipticalCard extends HTMLElement {
     return ans < 0 ? null : arr[ans][1];
   }
 
-  _graph(m) {
-    if (!this._series || !this._win) return "";
-    const t0 = this._win.start;
-    const t1 = Math.max(this._win.end || Date.now(), t0 + 60000);
+  _liveView(m) {
+    if (!this._series || !this._win) return null;
+    return {
+      series: this._series,
+      win: this._win,
+      hrBand: m.program === HR_PROGRAM,
+      label: `Session · ${m.state === "finished" ? "last session" : "live"}`,
+    };
+  }
+
+  _graph(m, view) {
+    if (!view) return "";
+    const t0 = view.win.start;
+    const t1 = Math.max(view.win.end || Date.now(), t0 + 60000);
     const span = t1 - t0;
     const x = (t) => ((Math.min(Math.max(t, t0), t1) - t0) / span) * GW;
     const dark = !!(this._hass.themes && this._hass.themes.darkMode);
     const C = SERIES[dark ? "dark" : "light"];
-    const isHr = m.program === HR_PROGRAM;
+    const isHr = view.hrBand;
     const target = this._num("hrTarget", 120);
     const hoverT = this._hoverF != null ? t0 + this._hoverF * span : null;
     const rateLabel = this._graphIds().cad === this._e.stepRate ? "Steps" : "Cadence";
@@ -525,7 +650,7 @@ class EllipticalCard extends HTMLElement {
 
     const body = panels
       .map((pn) => {
-        const raw = this._series[pn.k] || [];
+        const raw = view.series[pn.k] || [];
         // samples inside the window, plus the value carried in at t0
         const pts = [];
         const carry = this._valueAt(raw, t0);
@@ -636,7 +761,9 @@ class EllipticalCard extends HTMLElement {
     const mid = hoverT != null ? `<b>${fmtClock(hoverT - t0)}</b>` : fmtClock(span / 2);
     return `
       <div class="graphs">
-        <div class="gtitle">Session · ${m.state === "finished" ? "last session" : "live"}</div>
+        <div class="gtitle">${view.label}${
+          view.closable ? ` · <a class="lnk" data-action="history-close">back to ${this._series ? "current" : "list"}</a>` : ""
+        }</div>
         ${body}
         <div class="gt"><span>0:00</span><span>${mid}</span><span>${fmtClock(span)}</span></div>
       </div>`;
@@ -798,7 +925,11 @@ class EllipticalCard extends HTMLElement {
 
         ${m.active ? "" : this._setup(m)}
         </div>
-        ${this._series ? `<div class="side">${this._graph(m)}</div>` : ""}
+        ${(() => {
+          const view = this._histView || this._liveView(m);
+          const side = this._graph(m, view) + this._historyList();
+          return side.trim() ? `<div class="side">${side}</div>` : "";
+        })()}
         </div>
       </ha-card>`;
   }
@@ -829,6 +960,19 @@ class EllipticalCard extends HTMLElement {
       .gt { display:flex; justify-content:space-between; font-size: .75em; color: var(--secondary-text-color);
             font-variant-numeric: tabular-nums; }
       .gt b { color: var(--primary-text-color); }
+      .lnk { color: var(--primary-color); cursor: pointer; }
+      .hist { margin-top: 18px; }
+      .hrow { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 10px;
+              width: 100%; text-align: left; padding: 8px 10px; margin: 4px 0; border-radius: 10px;
+              border: 1px solid var(--divider-color); background: none; }
+      .hrow:hover, .hrow.sel { background: var(--secondary-background-color); }
+      .hrow.sel { border-color: var(--primary-color); }
+      .hd { font-variant-numeric: tabular-nums; color: var(--secondary-text-color); font-size: .85em; }
+      .hp { font-weight: 600; font-size: .9em; }
+      .hm { grid-column: 1 / span 2; font-size: .85em; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+      .hwait { margin-left: 6px; font-size: .85em; }
+      .ncok { color: var(--success-color, #43a047); }
+      .ncerr { color: var(--error-color, #db4437); }
       button { font: inherit; color: inherit; cursor: pointer; }
       button[disabled] { opacity: .35; cursor: default; }
       .head { display:flex; justify-content:space-between; align-items:center; margin-bottom: 8px; }

@@ -22,7 +22,22 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.helpers.storage import Store
 
+from .archive import MIN_ARCHIVE_SECONDS, SessionArchive, build_csv, build_tcx, file_stem, summarize
+from .nextcloud import NextcloudClient, NextcloudError
 from .const import (
+    CONF_EXPORT_DESTINATIONS,
+    CONF_EXPORT_FORMATS,
+    CONF_LOCAL_DIR,
+    DEFAULT_LOCAL_DIR,
+    EXPORT_DESTINATIONS,
+    EXPORT_FORMATS,
+    CONF_NC_CA_FILE,
+    CONF_NC_FOLDER,
+    CONF_NC_PASSWORD,
+    CONF_NC_SKIP_HOSTNAME,
+    CONF_NC_URL,
+    CONF_NC_USER,
+    DEFAULT_NC_FOLDER,
     CONF_AUTO_CONNECT,
     CONF_AUTO_START,
     CONF_DEVICE_ID,
@@ -136,6 +151,10 @@ class SessionController:
         self.address: str | None = None
         self._asleep: bool | None = None  # None = unknown (no Bluetooth info)
         self._pedal_since: float | None = None
+        self.archive = SessionArchive(hass, entry.entry_id)
+        self.samples: list[list] = []
+        self.export_status: dict[str, str] = {}
+        self._uploading = False
 
     # ------------------------------------------------------------ setup
     @staticmethod
@@ -183,6 +202,9 @@ class SessionController:
         if self.settings["program"] not in PROGRAMS:
             self.settings["program"] = DEFAULT_SETTINGS["program"]
         self.session.update(stored.get("session") or {})
+        await self.archive.async_load()
+        if self.active:
+            self.samples = await self.archive.async_load_current()
 
         self._resolve_ftms()
         self._unsubs.append(
@@ -195,6 +217,15 @@ class SessionController:
         self._unsubs.append(
             async_track_time_interval(self.hass, self._hr_program_tick, timedelta(seconds=HR_ADJUST_INTERVAL))
         )
+        self._unsubs.append(async_track_time_interval(self.hass, self._sample_tick, timedelta(seconds=1)))
+        self._unsubs.append(async_track_time_interval(self.hass, self._checkpoint_tick, timedelta(seconds=60)))
+        self._unsubs.append(async_track_time_interval(self.hass, self._upload_tick, timedelta(hours=1)))
+        if self.export_formats:
+            # Sessions recorded before a destination was enabled go there too.
+            for dest in self.export_destinations:
+                self.archive.queue_missing(dest)
+                self.export_status[dest] = "pending" if self.archive.pending.get(dest) else "ok"
+            self._kick_exports()
         self._watch_bluetooth()
         # After a restart: if we're not in a session but still connected, let go later.
         if not self.active and self._is_on("connection"):
@@ -206,6 +237,9 @@ class SessionController:
         self._unsubs.clear()
         self._cancel_disconnect()
         await self._store.async_save(self._data_to_store())
+        if self.active and self.samples:
+            await self.archive.async_save_current(self.samples)
+        await self.archive.async_flush_now()
 
     def _resolve_ftms(self) -> None:
         reg = er.async_get(self.hass)
@@ -487,6 +521,8 @@ class SessionController:
                     "start_ts": time.time(),
                 }
             )
+            self.session["id"] = str(int(self.session["start_ts"] * 1000))
+            self.samples = []
             if self.settings["program"] in OPEN_ENDED_PROGRAMS:
                 level = _clamp(int(min(self.settings["level_min"], self.settings["level_max"])), 1, MAX_LEVEL)
                 await self._set_resistance(level)
@@ -521,6 +557,7 @@ class SessionController:
         self._notify()
         self._log_session(completed)
         self._schedule_disconnect()
+        await self._archive_session(completed)
 
     def _log_session(self, completed: bool) -> None:
         s = self.elapsed
@@ -537,6 +574,143 @@ class SessionController:
         if session_eid:
             data["entity_id"] = session_eid
         self.hass.bus.async_fire("logbook_entry", data)
+
+    # ------------------------------------------------------------ recording & archive
+    async def _sample_tick(self, _now=None) -> None:
+        if self.state != STATE_RUNNING:
+            return
+        rate = self._num("step_rate") if "step_rate" in self.ftms else self._num("cadence")
+        r = lambda v, n=1: None if v is None else round(v, n)  # noqa: E731
+        hr = self.heart_rate
+        self.samples.append(
+            [
+                round(time.time(), 1),
+                self.elapsed,
+                round(hr) if hr else None,
+                r(rate, 0),
+                r(self._num("power"), 0),
+                r(self._num("speed"), 2),
+                r(self._num("distance"), 0),
+                r(self._num("energy"), 0),
+                r(self._num("resistance"), 0),
+                int(self.session["applied"]) or None,
+                self.segment(),
+            ]
+        )
+
+    async def _checkpoint_tick(self, _now=None) -> None:
+        if self.active and self.samples:
+            await self.archive.async_save_current(self.samples)
+
+    async def _archive_session(self, completed: bool) -> None:
+        samples, self.samples = self.samples, []
+        await self.archive.async_clear_current()
+        if self.elapsed < MIN_ARCHIVE_SECONDS or not samples:
+            return
+        meta = {
+            "id": self.session.get("id") or str(int(self.session["start_ts"] or time.time())),
+            "start": self.session["start_ts"],
+            "end": self.session["end_ts"],
+            "program": self.settings["program"],
+            "completed": completed,
+            "duration_setting": self.settings["duration"],
+            "max_hr_setting": self.max_hr,
+        }
+        summary = summarize(samples, meta)
+        await self.archive.async_add(summary, samples, self.export_destinations if self.export_formats else [])
+        self._notify()
+        self._kick_exports()
+
+    # ------------------------------------------------------------ exports
+    @property
+    def export_formats(self) -> list[str]:
+        return [f for f in self.options.get(CONF_EXPORT_FORMATS, EXPORT_FORMATS) if f in EXPORT_FORMATS]
+
+    @property
+    def export_destinations(self) -> list[str]:
+        o = self.options
+        if CONF_EXPORT_DESTINATIONS in o:
+            dests = [d for d in o[CONF_EXPORT_DESTINATIONS] if d in EXPORT_DESTINATIONS]
+        else:  # before 1.3: Nextcloud was used whenever it was configured
+            dests = ["nextcloud"] if o.get(CONF_NC_URL) else []
+        if "nextcloud" in dests and self.nextcloud is None:
+            dests.remove("nextcloud")
+        return dests
+
+    @property
+    def local_dir(self) -> str:
+        return self.options.get(CONF_LOCAL_DIR) or DEFAULT_LOCAL_DIR
+
+    @property
+    def nextcloud(self) -> NextcloudClient | None:
+        o = self.options
+        if not (o.get(CONF_NC_URL) and o.get(CONF_NC_USER) and o.get(CONF_NC_PASSWORD)):
+            return None
+        return NextcloudClient(
+            self.hass,
+            o[CONF_NC_URL],
+            o[CONF_NC_USER],
+            o[CONF_NC_PASSWORD],
+            o.get(CONF_NC_FOLDER) or DEFAULT_NC_FOLDER,
+            o.get(CONF_NC_CA_FILE) or None,
+            bool(o.get(CONF_NC_SKIP_HOSTNAME)),
+        )
+
+    def _kick_exports(self) -> None:
+        if self.export_destinations and self.export_formats:
+            for dest in self.export_destinations:
+                if self.archive.pending.get(dest):
+                    self.export_status[dest] = "pending"
+            self.hass.async_create_background_task(self.async_export_pending(), f"{DOMAIN} export")
+
+    async def _upload_tick(self, _now=None) -> None:
+        await self.async_export_pending()
+
+    def _export_files(self, summary: dict[str, Any], samples: list[list]) -> dict[str, tuple[bytes, str]]:
+        stem = file_stem(summary)
+        files: dict[str, tuple[bytes, str]] = {}
+        if "tcx" in self.export_formats:
+            files[f"{stem}.tcx"] = (build_tcx(summary, samples).encode(), "application/vnd.garmin.tcx+xml")
+        if "csv" in self.export_formats:
+            files[f"{stem}.csv"] = (build_csv(summary, samples).encode(), "text/csv")
+        return files
+
+    async def async_export_pending(self) -> None:
+        """Write / upload sessions that haven't reached every chosen destination yet."""
+        if self._uploading or not self.export_formats:
+            return
+        self._uploading = True
+        try:
+            for dest in self.export_destinations:
+                client = self.nextcloud if dest == "nextcloud" else None
+                failed = False
+                for sid in list(self.archive.pending.get(dest, [])):
+                    summary = self.archive.summary(sid)
+                    if summary is None:
+                        self.archive.mark_exported(sid, dest)
+                        continue
+                    files = self._export_files(summary, await self.archive.async_samples(sid))
+                    try:
+                        if dest == "local":
+                            await self.hass.async_add_executor_job(self.archive.write_export, self.local_dir, files)
+                        else:
+                            await client.async_upload(files)
+                    except NextcloudError as err:
+                        self.export_status[dest] = f"error: {err.reason}"
+                        _LOGGER.warning("Elliptical: upload to Nextcloud failed (%s), will retry: %s", err.reason, err)
+                        failed = True
+                        break
+                    except OSError as err:
+                        self.export_status[dest] = "error: write_failed"
+                        _LOGGER.warning("Elliptical: couldn't write to %s, will retry: %s", self.local_dir, err)
+                        failed = True
+                        break
+                    self.archive.mark_exported(sid, dest)
+                if not failed:
+                    self.export_status[dest] = "ok"
+        finally:
+            self._uploading = False
+            self._notify()
 
     # ------------------------------------------------------------ wake detection
     def _watch_bluetooth(self) -> None:

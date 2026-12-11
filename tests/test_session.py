@@ -45,7 +45,7 @@ async def test_options_flow_changes_max_hr(hass: HomeAssistant, setup) -> None:
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {"hr_entity": "sensor.band_heart_rate", "max_hr": 200, "disconnect_minutes": 10,
-         "auto_connect": False, "auto_start": False},
+         "auto_connect": False, "auto_start": False, "export": {}, "nextcloud": {}},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()

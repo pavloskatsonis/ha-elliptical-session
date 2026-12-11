@@ -23,6 +23,10 @@ session runs from Home Assistant:
   on its own again.
 - **Pedal to start:** once connected, a few seconds of pedalling starts a session with the
   selected program. Start on the card works too.
+- **Session history:** every session is recorded second by second and kept permanently. The
+  card lists them, and tapping one shows its graphs.
+- **Exports (optional):** after each session, TCX and/or CSV files go to a local folder
+  and/or your Nextcloud.
 - **Logbook entry per session:** program, time, km, kcal and heart rate.
 
 ## Install
@@ -60,12 +64,61 @@ The integration creates one device, **Elliptical**:
 | `text.elliptical_custom_profile` | Custom levels, e.g. `4,6,8,10`. |
 | `button.elliptical_start` / `_pause` / `_stop` | Session control. |
 
+`sensor.elliptical_session` also reports `sessions` (how many are stored), `exports` (the
+active destinations) and `export_status` (per destination: `ok`, `pending` or `error: …`).
+
 **Actions:** `elliptical_session.start`, `.pause`, `.stop` and `.adjust_level` (`delta`)
 can be used in automations.
 
 It finds the elliptical's entities by their FTMS keys, so renaming them doesn't break
 anything. It needs these FTMS sensors to be **enabled**: *Time elapsed*, *Resistance level*,
 *Distance total*, *Energy total*, *Power*, *Cadence* or *Step rate*, and *Speed*.
+
+## Session history and Nextcloud
+
+While a session runs, the integration records one sample per second: heart rate, cadence,
+power, speed, distance, kcal, resistance, the program's target level and its segment. It
+saves them to disk every minute, so a restart mid-session loses at most a minute. At Stop,
+sessions of at least one minute are kept in `/config/elliptical_session/`, independent of
+Home Assistant's recorder, so they don't expire after 10 days. The card's **History** list
+shows them, and tapping one opens its graphs.
+
+### Exporting files
+
+In **Configure → Export sessions**, choose:
+
+- **File formats:** **TCX** has heart rate, cadence, power, speed and distance per second,
+  and fitness apps and trackers can import it. **CSV** has every recorded column, for
+  spreadsheets. Pick one, both, or none.
+- **Save to:**
+  - **Local folder:** a folder on the Home Assistant machine. The default is
+    `/media/elliptical`. On Home Assistant OS you can also use `/share/…`, and both are
+    reachable through the Samba add-on.
+  - **Nextcloud:** uses the settings below.
+
+  Pick either, both, or none.
+
+Files are named after the session, e.g. `2026-12-11 17-05 Rolling hills.tcx`. When you
+enable a destination later, the sessions you've already recorded are exported there too.
+
+### Nextcloud settings
+
+Under **Configure → Save sessions to Nextcloud**:
+
+- **Nextcloud address:** e.g. `https://192.168.100.10`.
+- **Username** and an **app password**. Create one under Nextcloud's Personal settings →
+  Security, e.g. named "Home Assistant".
+- **Folder:** default `Fitness/Elliptical`. It's created if it doesn't exist.
+- **Certificate file:** only needed if your server uses a private or self-signed
+  certificate. Copy its PEM file into Home Assistant, e.g. `/config/nextcloud.pem`, and enter
+  that path. Tick **Skip the hostname check** only if the certificate doesn't list the address
+  you entered. The certificate itself is still verified.
+
+All of this is checked when you save: the Nextcloud login and folder, and whether the local
+folder is writable. If an export fails later, for example because the server is down or the
+password has changed, the session stays queued for that destination. It's retried every
+hour and at every restart. The card's History heading shows each destination's status, with
+⏳ next to sessions that haven't reached every destination yet.
 
 ## How waking and pedal-start work
 
@@ -80,21 +133,6 @@ new one. If you wake the console again within about 3 minutes of it going quiet,
 Assistant may not notice the wake-up. In that case, press Start.
 
 Both behaviours can be switched off under the integration's **Configure**.
-
-## Moving from the YAML package
-
-If you used the earlier `packages/elliptical.yaml` + `/local/elliptical-card.js` setup:
-
-1. Delete `/config/packages/elliptical.yaml` and `/config/www/elliptical-card.js`.
-2. Under **Settings → Dashboards → ⋮ → Resources**, delete the `/local/elliptical-card.js`
-   resource.
-3. Restart Home Assistant.
-4. Under **Settings → Entities**, remove any leftover entities shown as unavailable, e.g.
-   the old `sensor.elliptical_heart_rate`. Otherwise the new one gets a `_2` suffix.
-5. Install this integration as above. In the card config, remove the `prefix:` line.
-
-Your old sessions stay in Home Assistant's history. The new graphs and logbook entries
-start with the first session after the switch.
 
 ## Development
 

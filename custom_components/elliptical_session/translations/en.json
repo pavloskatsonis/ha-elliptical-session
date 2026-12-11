@@ -40,8 +40,54 @@
           "max_hr": "Zones: 0 below 50 %, 1 50–60 %, 2 60–70 %, 3 70–80 %, 4 80–90 %, 5 90 % and above.",
           "auto_connect": "Home Assistant connects as soon as the console starts advertising (press a key or pedal), so Start is instant.",
           "auto_start": "Once connected, a few seconds of pedalling starts a session with the selected program."
+        },
+        "sections": {
+          "export": {
+            "name": "Export sessions",
+            "description": "Every session is always kept in Home Assistant for the card's history. Here you choose extra files to write after each session, and where.",
+            "data": {
+              "export_formats": "File formats",
+              "export_destinations": "Save to",
+              "local_dir": "Local folder"
+            },
+            "data_description": {
+              "export_formats": "TCX: heart rate, cadence, power, speed and distance per second; fitness apps can import it. CSV: every recorded column, for spreadsheets.",
+              "export_destinations": "Nextcloud uses the settings in the section below.",
+              "local_dir": "A folder on the Home Assistant machine, e.g. /media/elliptical or /share/elliptical. Created if it doesn't exist."
+            }
+          },
+          "nextcloud": {
+            "name": "Save sessions to Nextcloud",
+            "description": "Used when \"Save to\" includes Nextcloud. The files go into this folder in your Nextcloud files.",
+            "data": {
+              "nc_url": "Nextcloud address",
+              "nc_user": "Username",
+              "nc_password": "App password",
+              "nc_folder": "Folder",
+              "nc_ca_file": "Certificate file",
+              "nc_skip_hostname": "Skip the hostname check"
+            },
+            "data_description": {
+              "nc_url": "e.g. https://192.168.100.10",
+              "nc_password": "Create one under Personal settings → Security. Leave empty when editing to keep the stored one.",
+              "nc_folder": "Created if it doesn't exist.",
+              "nc_ca_file": "For a private or self-signed certificate: path of its PEM file in Home Assistant, e.g. /config/nextcloud.pem.",
+              "nc_skip_hostname": "Only if the certificate doesn't list the address above. The certificate itself is still checked."
+            }
+          }
         }
       }
+    },
+    "error": {
+      "invalid_url": "The address must start with https:// or http://.",
+      "missing_login": "Enter the username and an app password.",
+      "ca_file": "The certificate file wasn't found or isn't a valid PEM file.",
+      "ssl_error": "The server's certificate couldn't be verified. Check the certificate file, or the hostname option.",
+      "invalid_auth": "Nextcloud refused the username or app password.",
+      "cannot_connect": "Couldn't reach Nextcloud at that address.",
+      "no_formats": "Choose at least one file format, or no destination.",
+      "nextcloud_missing": "Fill in the Nextcloud settings below to save there.",
+      "local_dir": "The local folder must be an absolute path (starting with /) that Home Assistant can write to."
     }
   },
   "entity": {

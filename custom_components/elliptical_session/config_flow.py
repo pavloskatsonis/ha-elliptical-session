@@ -7,10 +7,27 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
+from pathlib import Path
+
 from homeassistant.core import callback
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers import device_registry as dr, selector
 
+from .nextcloud import NextcloudClient, NextcloudError
 from .const import (
+    CONF_EXPORT_DESTINATIONS,
+    CONF_EXPORT_FORMATS,
+    CONF_LOCAL_DIR,
+    DEFAULT_LOCAL_DIR,
+    EXPORT_DESTINATIONS,
+    EXPORT_FORMATS,
+    CONF_NC_CA_FILE,
+    CONF_NC_FOLDER,
+    CONF_NC_PASSWORD,
+    CONF_NC_SKIP_HOSTNAME,
+    CONF_NC_URL,
+    CONF_NC_USER,
+    DEFAULT_NC_FOLDER,
     CONF_AUTO_CONNECT,
     CONF_AUTO_START,
     CONF_DEVICE_ID,
@@ -86,13 +103,128 @@ class EllipticalSessionConfigFlow(ConfigFlow, domain=DOMAIN):
         return EllipticalSessionOptionsFlow()
 
 
+def _export_schema(o: dict[str, Any]) -> vol.Schema:
+    dests = o.get(CONF_EXPORT_DESTINATIONS, ["nextcloud"] if o.get(CONF_NC_URL) else [])
+    return vol.Schema(
+        {
+            vol.Optional(CONF_EXPORT_FORMATS, default=o.get(CONF_EXPORT_FORMATS, EXPORT_FORMATS)): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[{"value": "tcx", "label": "TCX (fitness apps)"}, {"value": "csv", "label": "CSV (spreadsheets)"}],
+                    multiple=True,
+                    mode=selector.SelectSelectorMode.LIST,
+                )
+            ),
+            vol.Optional(CONF_EXPORT_DESTINATIONS, default=dests): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[{"value": "local", "label": "Local folder"}, {"value": "nextcloud", "label": "Nextcloud"}],
+                    multiple=True,
+                    mode=selector.SelectSelectorMode.LIST,
+                )
+            ),
+            vol.Optional(CONF_LOCAL_DIR, default=o.get(CONF_LOCAL_DIR, DEFAULT_LOCAL_DIR)): selector.TextSelector(),
+        }
+    )
+
+
+def _check_local_dir(path: str) -> bool:
+    """Create the folder if needed and confirm we can write there (executor)."""
+    import os  # noqa: PLC0415
+
+    try:
+        Path(path).mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return False
+    return os.access(path, os.W_OK)
+
+
+NC_KEYS = (CONF_NC_URL, CONF_NC_USER, CONF_NC_PASSWORD, CONF_NC_FOLDER, CONF_NC_CA_FILE, CONF_NC_SKIP_HOSTNAME)
+
+
+def _nextcloud_schema(o: dict[str, Any]) -> vol.Schema:
+    def sv(key: str) -> dict:
+        return {"description": {"suggested_value": o.get(key)}} if o.get(key) else {}
+
+    return vol.Schema(
+        {
+            vol.Optional(CONF_NC_URL, **sv(CONF_NC_URL)): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.URL)
+            ),
+            vol.Optional(CONF_NC_USER, **sv(CONF_NC_USER)): selector.TextSelector(),
+            # Left empty when editing = keep the stored app password
+            vol.Optional(CONF_NC_PASSWORD): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+            ),
+            vol.Optional(CONF_NC_FOLDER, default=o.get(CONF_NC_FOLDER, DEFAULT_NC_FOLDER)): selector.TextSelector(),
+            vol.Optional(CONF_NC_CA_FILE, **sv(CONF_NC_CA_FILE)): selector.TextSelector(),
+            vol.Optional(CONF_NC_SKIP_HOSTNAME, default=bool(o.get(CONF_NC_SKIP_HOSTNAME, False))): selector.BooleanSelector(),
+        }
+    )
+
+
 class EllipticalSessionOptionsFlow(OptionsFlow):
-    """Change max heart rate, heart-rate source and auto-disconnect."""
+    """Heart rate, connection behaviour and Nextcloud export."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        current = dict(self.config_entry.options)
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(data=_clean(user_input))
-        return self.async_show_form(
-            step_id="init",
-            data_schema=vol.Schema(_settings_schema(dict(self.config_entry.options))),
+            nc = dict(user_input.pop("nextcloud", {}) or {})
+            export = dict(user_input.pop("export", {}) or {})
+            data = _clean(user_input)
+            data[CONF_EXPORT_FORMATS] = [f for f in export.get(CONF_EXPORT_FORMATS, EXPORT_FORMATS) if f in EXPORT_FORMATS]
+            data[CONF_EXPORT_DESTINATIONS] = [
+                d for d in export.get(CONF_EXPORT_DESTINATIONS, []) if d in EXPORT_DESTINATIONS
+            ]
+            data[CONF_LOCAL_DIR] = (export.get(CONF_LOCAL_DIR) or DEFAULT_LOCAL_DIR).strip()
+            nc = {k: (v.strip() if isinstance(v, str) else v) for k, v in nc.items()}
+            if nc.get(CONF_NC_URL) and not nc.get(CONF_NC_PASSWORD):
+                nc[CONF_NC_PASSWORD] = current.get(CONF_NC_PASSWORD, "")
+            if nc.get(CONF_NC_URL):
+                errors = await self._test_nextcloud(nc)
+                data.update({k: nc.get(k) for k in NC_KEYS if nc.get(k) not in (None, "")})
+                data[CONF_NC_SKIP_HOSTNAME] = bool(nc.get(CONF_NC_SKIP_HOSTNAME))
+            dests = data[CONF_EXPORT_DESTINATIONS]
+            if not errors and dests and not data[CONF_EXPORT_FORMATS]:
+                errors = {"base": "no_formats"}
+            if not errors and "nextcloud" in dests and not nc.get(CONF_NC_URL):
+                errors = {"base": "nextcloud_missing"}
+            if not errors and "local" in dests:
+                local = data[CONF_LOCAL_DIR]
+                if not local.startswith("/") or not await self.hass.async_add_executor_job(_check_local_dir, local):
+                    errors = {"base": "local_dir"}
+            if not errors:
+                return self.async_create_entry(data=data)
+            current = {**current, **data, **nc}
+
+        schema = vol.Schema(
+            {
+                **_settings_schema(current),
+                vol.Required("export"): section(_export_schema(current), {"collapsed": False}),
+                vol.Required("nextcloud"): section(
+                    _nextcloud_schema(current), {"collapsed": not current.get(CONF_NC_URL)}
+                ),
+            }
         )
+        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
+
+    async def _test_nextcloud(self, nc: dict[str, Any]) -> dict[str, str]:
+        url = nc.get(CONF_NC_URL, "")
+        if not url.startswith(("https://", "http://")):
+            return {"base": "invalid_url"}
+        if not nc.get(CONF_NC_USER) or not nc.get(CONF_NC_PASSWORD):
+            return {"base": "missing_login"}
+        ca = nc.get(CONF_NC_CA_FILE)
+        if ca:
+            path = Path(ca if ca.startswith("/") else self.hass.config.path(ca))
+            if not await self.hass.async_add_executor_job(path.is_file):
+                return {"base": "ca_file"}
+            nc[CONF_NC_CA_FILE] = str(path)
+        client = NextcloudClient(
+            self.hass, url, nc[CONF_NC_USER], nc[CONF_NC_PASSWORD],
+            nc.get(CONF_NC_FOLDER) or DEFAULT_NC_FOLDER, nc.get(CONF_NC_CA_FILE), bool(nc.get(CONF_NC_SKIP_HOSTNAME)),
+        )
+        try:
+            await client.async_test()
+        except NextcloudError as err:
+            return {"base": err.reason}
+        return {}

@@ -15,6 +15,7 @@ import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, FRONTEND_URL, PLATFORMS, VERSION
+from . import websocket
 from .controller import SessionController
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -54,6 +55,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def adjust_level(call: ServiceCall) -> None:
         await _controller(call).async_adjust_level(call.data["delta"])
 
+    websocket.async_register(hass)
     hass.services.async_register(DOMAIN, "start", start, vol.Schema(_ENTRY_SCHEMA))
     hass.services.async_register(DOMAIN, "pause", pause, vol.Schema(_ENTRY_SCHEMA))
     hass.services.async_register(DOMAIN, "stop", stop, vol.Schema(_ENTRY_SCHEMA))

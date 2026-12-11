@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "elliptical_session"
-VERSION = "1.1.0"
+VERSION = "1.3.0"
 
 PLATFORMS = ["sensor", "select", "number", "text", "button"]
 
@@ -14,6 +14,21 @@ CONF_MAX_HR = "max_hr"
 CONF_DISCONNECT_MINUTES = "disconnect_minutes"
 CONF_AUTO_CONNECT = "auto_connect"
 CONF_AUTO_START = "auto_start"
+CONF_NC_URL = "nc_url"
+CONF_NC_USER = "nc_user"
+CONF_NC_PASSWORD = "nc_password"
+CONF_NC_FOLDER = "nc_folder"
+CONF_NC_CA_FILE = "nc_ca_file"
+CONF_NC_SKIP_HOSTNAME = "nc_skip_hostname"
+DEFAULT_NC_FOLDER = "Fitness/Elliptical"
+
+# Session exports
+CONF_EXPORT_FORMATS = "export_formats"
+CONF_EXPORT_DESTINATIONS = "export_destinations"
+CONF_LOCAL_DIR = "local_dir"
+EXPORT_FORMATS = ["tcx", "csv"]
+EXPORT_DESTINATIONS = ["local", "nextcloud"]
+DEFAULT_LOCAL_DIR = "/media/elliptical"
 
 DEFAULT_MAX_HR = 185
 DEFAULT_DISCONNECT_MINUTES = 5
