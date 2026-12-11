@@ -28,6 +28,10 @@ def _ssl_context(ca_file: str | None, skip_hostname: bool) -> ssl.SSLContext:
         ctx.load_verify_locations(cafile=ca_file)
         # Allow pinning the server's own certificate (private CA / self-signed).
         ctx.verify_flags |= getattr(ssl, "VERIFY_X509_PARTIAL_CHAIN", 0)
+        # Python 3.13 adds strict RFC 5280 checks that home-made CAs often fail
+        # ("CA cert does not include key usage extension", "Missing Authority Key
+        # Identifier"). Signature, chain, expiry and hostname are still verified.
+        ctx.verify_flags &= ~getattr(ssl, "VERIFY_X509_STRICT", 0)
     if skip_hostname:
         ctx.check_hostname = False
     return ctx
@@ -79,7 +83,10 @@ class NextcloudClient:
                 await resp.read()
                 return resp.status
         except aiohttp.ClientConnectorCertificateError as err:
-            raise NextcloudError("ssl_error", str(err)) from err
+            code = getattr(err.certificate_error, "verify_code", None)
+            # 62 = hostname mismatch, 64 = IP address mismatch
+            reason = "ssl_hostname" if code in (62, 64) else "ssl_error"
+            raise NextcloudError(reason, str(err.certificate_error)) from err
         except aiohttp.ClientSSLError as err:
             raise NextcloudError("ssl_error", str(err)) from err
         except (aiohttp.ClientError, TimeoutError) as err:

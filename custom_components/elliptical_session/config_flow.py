@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import voluptuous as vol
@@ -38,6 +39,9 @@ from .const import (
     DEFAULT_MAX_HR,
     DOMAIN,
 )
+
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _settings_schema(defaults: dict[str, Any]) -> dict:
@@ -226,5 +230,6 @@ class EllipticalSessionOptionsFlow(OptionsFlow):
         try:
             await client.async_test()
         except NextcloudError as err:
+            _LOGGER.warning("Elliptical: Nextcloud test failed (%s): %s", err.reason, err)
             return {"base": err.reason}
         return {}

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "elliptical_session"
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 
 PLATFORMS = ["sensor", "select", "number", "text", "button"]
 

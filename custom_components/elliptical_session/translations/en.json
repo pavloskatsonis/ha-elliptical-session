@@ -82,12 +82,13 @@
       "invalid_url": "The address must start with https:// or http://.",
       "missing_login": "Enter the username and an app password.",
       "ca_file": "The certificate file wasn't found or isn't a valid PEM file.",
-      "ssl_error": "The server's certificate couldn't be verified. Check the certificate file, or the hostname option.",
+      "ssl_error": "The server's certificate couldn't be verified with the certificate file. Check that it's your Nextcloud's certificate (or the CA that issued it). The log has the exact reason.",
       "invalid_auth": "Nextcloud refused the username or app password.",
       "cannot_connect": "Couldn't reach Nextcloud at that address.",
       "no_formats": "Choose at least one file format, or no destination.",
       "nextcloud_missing": "Fill in the Nextcloud settings below to save there.",
-      "local_dir": "The local folder must be an absolute path (starting with /) that Home Assistant can write to."
+      "local_dir": "The local folder must be an absolute path (starting with /) that Home Assistant can write to.",
+      "ssl_hostname": "The certificate is valid, but it doesn't list this address. Tick \"Skip the hostname check\" and save again."
     }
   },
   "entity": {
