@@ -1,0 +1,32 @@
+start:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: elliptical_session
+pause:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: elliptical_session
+stop:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: elliptical_session
+adjust_level:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: elliptical_session
+    delta:
+      required: true
+      example: 1
+      selector:
+        number:
+          min: -10
+          max: 10
+          step: 1

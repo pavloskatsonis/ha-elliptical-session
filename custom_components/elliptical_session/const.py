@@ -1,0 +1,82 @@
+"""Constants for the Elliptical Session integration."""
+
+from __future__ import annotations
+
+DOMAIN = "elliptical_session"
+VERSION = "1.0.0"
+
+PLATFORMS = ["sensor", "select", "number", "text", "button"]
+
+# Config / options keys
+CONF_DEVICE_ID = "device_id"
+CONF_HR_ENTITY = "hr_entity"
+CONF_MAX_HR = "max_hr"
+CONF_DISCONNECT_MINUTES = "disconnect_minutes"
+
+DEFAULT_MAX_HR = 185
+DEFAULT_DISCONNECT_MINUTES = 5
+
+# Session states
+STATE_IDLE = "idle"
+STATE_RUNNING = "running"
+STATE_PAUSED = "paused"
+STATE_FINISHED = "finished"
+SESSION_STATES = [STATE_IDLE, STATE_RUNNING, STATE_PAUSED, STATE_FINISHED]
+
+# Programs. Built-in shapes are on a 1-10 scale and get stretched onto the
+# configured level range; any number of segments works.
+PROGRAM_MANUAL = "Manual"
+PROGRAM_HEART_RATE = "Heart rate"
+PROGRAM_CUSTOM = "Custom"
+PROGRAM_SHAPES: dict[str, list[int]] = {
+    "Rolling hills": [2, 3, 4, 5, 4, 3, 5, 6, 7, 6, 5, 6, 8, 9, 8, 6, 5, 4, 3, 2],
+    "Hill climb": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1],
+    "Intervals": [2, 3, 9, 3, 9, 3, 9, 3, 10, 3, 10, 3, 10, 3, 9, 3, 9, 3, 2, 1],
+    "Fat burn": [2, 3, 4, 5, 6, 6, 6, 6, 7, 7, 7, 7, 6, 6, 6, 6, 5, 4, 3, 2],
+    "Stairs": [1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 5, 2],
+}
+PROGRAMS = [PROGRAM_MANUAL, *PROGRAM_SHAPES, PROGRAM_HEART_RATE, PROGRAM_CUSTOM]
+OPEN_ENDED_PROGRAMS = {PROGRAM_MANUAL, PROGRAM_HEART_RATE}
+
+DEFAULT_SETTINGS = {
+    "program": "Rolling hills",
+    "duration": 30,  # minutes; 0 = no limit (Manual / Heart rate only)
+    "level_min": 4,
+    "level_max": 16,
+    "hr_target": 120,
+    "custom_profile": "4,6,8,10,12,10,8,10,12,14,16,12,8,6,4",
+}
+
+MAX_LEVEL = 32
+
+# Heart-rate zones as fractions of max HR: zone 0 below 50 %, zone 5 from 90 %.
+ZONE_FRACTIONS = [0.0, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+
+# Heart rate program
+HR_WARMUP_SECONDS = 120
+HR_ADJUST_INTERVAL = 30
+HR_DEADBAND = 5
+HR_STATS_INTERVAL = 5
+
+# Keys of the hassio-ftms entities we use, matched on the end of their unique_id
+# ("<device unique id>-<key>").
+FTMS_KEYS = {
+    "time": "time_elapsed",
+    "distance": "distance_total",
+    "energy": "energy_total",
+    "power": "power_instant",
+    "cadence": "cadence_instant",
+    "step_rate": "step_rate_instant",
+    "speed": "speed_instant",
+    "resistance": "resistance_level",
+    "console_hr": "heart_rate",
+    "set_resistance": "target_resistance",
+    "start": "start",
+    "stop": "stop",
+    "pause": "pause",
+    "reset": "reset",
+    "connection": "connection",
+}
+
+SIGNAL_UPDATE = f"{DOMAIN}_update_{{}}"
+FRONTEND_URL = f"/{DOMAIN}/elliptical-card.js"

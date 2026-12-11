@@ -1,0 +1,14 @@
+{
+  "domain": "elliptical_session",
+  "name": "Elliptical Session",
+  "after_dependencies": ["ftms"],
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": ["frontend", "http"],
+  "documentation": "https://github.com/pavloskatsonis/ha-elliptical-session",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/pavloskatsonis/ha-elliptical-session/issues",
+  "requirements": [],
+  "version": "1.0.0"
+}

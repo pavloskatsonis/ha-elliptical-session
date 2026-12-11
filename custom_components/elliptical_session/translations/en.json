@@ -1,0 +1,98 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Elliptical Session",
+        "description": "Pick your elliptical (from the Fitness Machine Service integration) and where heart rate comes from.",
+        "data": {
+          "device_id": "Elliptical",
+          "hr_entity": "Heart-rate sensor",
+          "max_hr": "Maximum heart rate",
+          "disconnect_minutes": "Disconnect after a session (minutes)"
+        },
+        "data_description": {
+          "hr_entity": "Optional, e.g. your band's heart-rate sensor. Without it, the console's heart rate is used if it reports one.",
+          "max_hr": "Zones: 0 below 50 %, 1 50–60 %, 2 60–70 %, 3 70–80 %, 4 80–90 %, 5 90 % and above.",
+          "disconnect_minutes": "Home Assistant connects to the elliptical on Start and lets go this long after the session ends."
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This elliptical is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Elliptical Session settings",
+        "data": {
+          "hr_entity": "Heart-rate sensor",
+          "max_hr": "Maximum heart rate",
+          "disconnect_minutes": "Disconnect after a session (minutes)"
+        },
+        "data_description": {
+          "max_hr": "Zones: 0 below 50 %, 1 50–60 %, 2 60–70 %, 3 70–80 %, 4 80–90 %, 5 90 % and above."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "session": {
+        "name": "Session",
+        "state": {
+          "idle": "Ready",
+          "running": "Running",
+          "paused": "Paused",
+          "finished": "Finished"
+        }
+      },
+      "elapsed": { "name": "Elapsed" },
+      "heart_rate": { "name": "Heart rate" }
+    },
+    "select": {
+      "program": {
+        "name": "Program"
+      }
+    },
+    "number": {
+      "duration": { "name": "Duration" },
+      "level_min": { "name": "Level min" },
+      "level_max": { "name": "Level max" },
+      "hr_target": { "name": "Target heart rate" }
+    },
+    "text": {
+      "custom_profile": { "name": "Custom profile" }
+    },
+    "button": {
+      "start": { "name": "Start" },
+      "pause": { "name": "Pause" },
+      "stop": { "name": "Stop" }
+    }
+  },
+  "services": {
+    "start": {
+      "name": "Start",
+      "description": "Connect to the elliptical and start (or resume) a session.",
+      "fields": { "entry_id": { "name": "Elliptical", "description": "Only needed with more than one elliptical." } }
+    },
+    "pause": {
+      "name": "Pause",
+      "description": "Pause the session.",
+      "fields": { "entry_id": { "name": "Elliptical", "description": "Only needed with more than one elliptical." } }
+    },
+    "stop": {
+      "name": "Stop",
+      "description": "Stop the session.",
+      "fields": { "entry_id": { "name": "Elliptical", "description": "Only needed with more than one elliptical." } }
+    },
+    "adjust_level": {
+      "name": "Adjust level",
+      "description": "During a program, shifts the whole program up or down; otherwise changes the resistance directly.",
+      "fields": {
+        "entry_id": { "name": "Elliptical", "description": "Only needed with more than one elliptical." },
+        "delta": { "name": "Change", "description": "Levels to add (negative to lower)." }
+      }
+    }
+  }
+}
