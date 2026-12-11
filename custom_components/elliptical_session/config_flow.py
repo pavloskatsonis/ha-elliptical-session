@@ -11,6 +11,8 @@ from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr, selector
 
 from .const import (
+    CONF_AUTO_CONNECT,
+    CONF_AUTO_START,
     CONF_DEVICE_ID,
     CONF_DISCONNECT_MINUTES,
     CONF_HR_ENTITY,
@@ -35,6 +37,8 @@ def _settings_schema(defaults: dict[str, Any]) -> dict:
         ): selector.NumberSelector(
             selector.NumberSelectorConfig(min=1, max=60, step=1, unit_of_measurement="min", mode=selector.NumberSelectorMode.BOX)
         ),
+        vol.Required(CONF_AUTO_CONNECT, default=defaults.get(CONF_AUTO_CONNECT, True)): selector.BooleanSelector(),
+        vol.Required(CONF_AUTO_START, default=defaults.get(CONF_AUTO_START, True)): selector.BooleanSelector(),
     }
 
 

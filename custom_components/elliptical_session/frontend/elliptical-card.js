@@ -298,6 +298,9 @@ class EllipticalCard extends HTMLElement {
       seg,
       offset,
       connected: !!a.connected,
+      connecting: !!a.connecting,
+      autoConnect: a.auto_connect !== false,
+      autoStart: a.auto_start !== false,
     };
   }
 
@@ -725,7 +728,9 @@ class EllipticalCard extends HTMLElement {
     const m = this._model();
     const level = this._ok("resistance") ? this._num("resistance").toFixed(0) : "–";
     const remaining = m.total ? Math.max(0, m.total - m.elapsed) : null;
-    const stateLabel = { idle: "Ready", running: "Running", paused: "Paused", finished: "Finished" }[m.state] || m.state;
+    const stateLabel = m.connecting
+      ? "Connecting…"
+      : { idle: "Ready", running: "Running", paused: "Paused", finished: "Finished" }[m.state] || m.state;
     const showOffset = m.hasProgram && m.program !== "Manual" && m.state !== "idle" && m.offset !== 0;
     const startLabel = m.state === "paused" ? "Resume" : m.state === "finished" ? "New session" : "Start";
 
@@ -734,20 +739,30 @@ class EllipticalCard extends HTMLElement {
       <ha-card>
         <div class="head">
           <div class="title">${this._config.title}<span class="prog">${m.program}</span></div>
-          <div class="status ${m.state}">
+          <div class="status ${m.connecting ? "connecting" : m.state}">
             <span class="dot"></span>${stateLabel}
           </div>
         </div>
 
         ${
           m.connected
-            ? ""
+            ? !m.active && m.autoStart
+              ? `<div class="info"><ha-icon icon="mdi:bluetooth-connect"></ha-icon>
+                  <span>Connected · start pedalling to begin ${m.program}</span></div>`
+              : ""
             : m.active
             ? `<div class="warn"><ha-icon icon="mdi:bluetooth-off"></ha-icon>
                 <span>Lost the connection to the elliptical. Check that it's on and the iConsole+ app is closed.</span>
                 <button class="mini wide" data-action="connect">Reconnect</button></div>`
+            : m.connecting
+            ? `<div class="info"><ha-icon icon="mdi:bluetooth-connect"></ha-icon>
+                <span>Connecting to the elliptical… if it takes long, wake the console by pressing a key or pedalling.</span></div>`
             : `<div class="info"><ha-icon icon="mdi:bluetooth"></ha-icon>
-                <span>Not connected · connects when you press Start</span></div>`
+                <span>${
+                  m.autoConnect
+                    ? `Not connected · wake the console to connect${m.autoStart ? ", then start pedalling" : ""}`
+                    : "Not connected · wake the console, then press Start"
+                }</span></div>`
         }
 
         <div class="layout"><div class="main">
@@ -773,7 +788,7 @@ class EllipticalCard extends HTMLElement {
         <div class="metrics">${this._metrics(m)}</div>
 
         <div class="controls">
-          <button class="ctl go" data-action="start" ${m.state === "running" ? "disabled" : ""}>
+          <button class="ctl go" data-action="start" ${m.state === "running" || m.connecting ? "disabled" : ""}>
             <ha-icon icon="mdi:play"></ha-icon>${startLabel}</button>
           <button class="ctl" data-action="pause" ${m.state === "running" ? "" : "disabled"}>
             <ha-icon icon="mdi:pause"></ha-icon>Pause</button>
@@ -825,6 +840,7 @@ class EllipticalCard extends HTMLElement {
       .status.running .dot { background: var(--success-color, #43a047); animation: pulse 1.4s infinite; }
       .status.paused .dot { background: var(--warning-color, #ffa000); }
       .status.finished .dot { background: var(--primary-color); }
+      .status.connecting .dot { background: var(--info-color, #039be5); animation: pulse .8s infinite; }
       @keyframes pulse { 50% { opacity: .3; } }
       .warn { display:flex; align-items:center; gap:10px; padding:8px 12px; margin:6px 0 10px; border-radius:10px;
               background: rgba(255,160,0,.12); font-size:.9em; }

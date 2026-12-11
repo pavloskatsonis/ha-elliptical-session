@@ -27,7 +27,10 @@ async def test_config_flow(hass: HomeAssistant, ftms) -> None:
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "My elliptical"
-    assert result["options"] == {"hr_entity": ftms.hr_entity, "max_hr": 190, "disconnect_minutes": 3}
+    assert result["options"] == {
+        "hr_entity": ftms.hr_entity, "max_hr": 190, "disconnect_minutes": 3,
+        "auto_connect": True, "auto_start": True,
+    }
     # Same elliptical twice is refused
     again = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
     again = await hass.config_entries.flow.async_configure(
@@ -40,13 +43,16 @@ async def test_options_flow_changes_max_hr(hass: HomeAssistant, setup) -> None:
     c, _ = setup
     result = await hass.config_entries.options.async_init(c.entry.entry_id)
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"hr_entity": "sensor.band_heart_rate", "max_hr": 200, "disconnect_minutes": 10}
+        result["flow_id"],
+        {"hr_entity": "sensor.band_heart_rate", "max_hr": 200, "disconnect_minutes": 10,
+         "auto_connect": False, "auto_start": False},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     c2 = hass.config_entries.async_get_entry(c.entry.entry_id).runtime_data
     assert c2.max_hr == 200
     assert c2.zone_bounds == [0, 100, 120, 140, 160, 180, 200]
+    assert c2.auto_connect is False and c2.auto_start is False
 
 
 async def test_entities_and_card(hass: HomeAssistant, setup, hass_client) -> None:
@@ -71,7 +77,10 @@ async def test_entities_and_card(hass: HomeAssistant, setup, hass_client) -> Non
 async def test_start_connects_runs_program_and_finishes(hass: HomeAssistant, setup) -> None:
     c, ftms = setup
     assert not ftms.connected
+    seen = []
+    c.async_add_listener(lambda: seen.append(c.connecting))
     await hass.services.async_call("button", "press", {"entity_id": "button.elliptical_start"}, blocking=True)
+    assert True in seen and c.connecting is False, "card is told while connecting"
     await hass.async_block_till_done()
     assert ftms.connected, "Start must connect first"
     assert ftms.presses()[:2] == ["reset", "start"]
@@ -209,7 +218,9 @@ async def test_connect_failure_notifies(hass: HomeAssistant, setup, monkeypatch)
         await c.async_start()
     assert c.state == "idle"
     ours = [m for nid, m in created if nid == "elliptical_session_connect_failed"]
-    assert ours and "switched on" in ours[0]
+    assert ours and "Wake the console" in ours[0]
+    assert c.connecting is False
+    assert hass.states.get("sensor.elliptical_session").attributes["connecting"] is False
     # switch first, then again after the FTMS reload fallback
     assert len([x for x in ftms.calls if x[:3] == ("switch", "turn_on", "connection")]) == 2
     assert ftms.presses() == [], "nothing is sent to an unreachable machine"
@@ -247,3 +258,86 @@ async def test_settings_survive_reload(hass: HomeAssistant, setup) -> None:
 def test_custom_profile_parsing() -> None:
     s = {"program": "Custom", "custom_profile": "4, 6,x,40,10.4", "level_min": 4, "level_max": 16}
     assert program_levels(s) == [4, 6, 32, 10]
+
+
+# ---------------------------------------------------------------- wake & pedal
+
+async def test_wake_connects_and_lets_go(hass: HomeAssistant, setup, ble) -> None:
+    c, ftms = setup
+    assert c.address == "AA:BB:CC:DD:EE:FF"
+    seen = []
+    c.async_add_listener(lambda: seen.append(c.connecting))
+    ble.seen()  # console was asleep at startup and now advertises
+    await hass.async_block_till_done()
+    assert ftms.connected and True in seen and c.connecting is False
+    assert hass.states.get("sensor.elliptical_session").state == "idle", "connect only, no session"
+    # nobody pedals: let go after the idle timeout
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=6))
+    await hass.async_block_till_done()
+    assert not ftms.connected
+    # still awake and advertising after we let go: must not reconnect
+    n = len(ftms.calls)
+    ble.seen()
+    await hass.async_block_till_done()
+    assert len(ftms.calls) == n and not ftms.connected
+    # falls asleep, wakes again: connect
+    ble.gone()
+    ble.seen()
+    await hass.async_block_till_done()
+    assert ftms.connected
+
+
+async def test_silence_while_connected_is_not_sleep(hass: HomeAssistant, setup, ble) -> None:
+    c, ftms = setup
+    ble.seen()
+    await hass.async_block_till_done()
+    assert ftms.connected
+    ble.gone()  # connected consoles stop advertising
+    await ftms.handle(c, "switch", "turn_off", "connection")
+    await hass.async_block_till_done()
+    n = len(ftms.calls)
+    ble.seen()
+    await hass.async_block_till_done()
+    assert len(ftms.calls) == n and not ftms.connected
+
+
+async def test_pedalling_starts_a_session(hass: HomeAssistant, setup, ble) -> None:
+    c, ftms = setup
+    ftms.set("cadence", 55)  # not connected yet: nothing happens
+    await hass.async_block_till_done()
+    assert c.state == "idle"
+    ble.seen()
+    await hass.async_block_till_done()
+    ftms.set("cadence", 58)
+    await hass.async_block_till_done()
+    assert c.state == "running"
+    assert ftms.presses()[:2] == ["reset", "start"]
+    # stop, keep pedalling: no new session during the cooldown
+    await c.async_stop()
+    ftms.set("cadence", 40)
+    ftms.set("cadence", 41)
+    await hass.async_block_till_done()
+    assert c.state == "finished"
+
+
+async def test_pedalling_ignored_while_already_running(hass: HomeAssistant, setup, ble) -> None:
+    c, ftms = setup
+    await c.async_start()
+    n = ftms.presses().count("start")
+    ftms.set("cadence", 60)
+    ftms.set("cadence", 61)
+    await hass.async_block_till_done()
+    assert ftms.presses().count("start") == n
+
+
+@pytest.mark.parametrize("entry_options", [{"auto_connect": False, "auto_start": False}])
+async def test_both_can_be_switched_off(hass: HomeAssistant, setup, ble) -> None:
+    c, ftms = setup
+    ble.seen()
+    await hass.async_block_till_done()
+    assert not ftms.connected
+    await ftms.handle(c, "switch", "turn_on", "connection")
+    ftms.set("cadence", 60)
+    ftms.set("cadence", 62)
+    await hass.async_block_till_done()
+    assert c.state == "idle"

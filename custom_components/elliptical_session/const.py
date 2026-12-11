@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "elliptical_session"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 PLATFORMS = ["sensor", "select", "number", "text", "button"]
 
@@ -12,9 +12,16 @@ CONF_DEVICE_ID = "device_id"
 CONF_HR_ENTITY = "hr_entity"
 CONF_MAX_HR = "max_hr"
 CONF_DISCONNECT_MINUTES = "disconnect_minutes"
+CONF_AUTO_CONNECT = "auto_connect"
+CONF_AUTO_START = "auto_start"
 
 DEFAULT_MAX_HR = 185
 DEFAULT_DISCONNECT_MINUTES = 5
+
+# Auto-start: pedalling for this long (connected, no session) starts a session,
+# but not within the cooldown after a session ended.
+PEDAL_START_SECONDS = 3
+PEDAL_START_COOLDOWN = 60
 
 # Session states
 STATE_IDLE = "idle"

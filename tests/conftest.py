@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -40,6 +41,49 @@ def fast_timings(monkeypatch):
     monkeypatch.setattr(ctl, "POLL", 0.01)
     monkeypatch.setattr(ctl, "RESET_DELAY", 0)
     monkeypatch.setattr(ctl, "START_DELAY", 0)
+    monkeypatch.setattr(ctl, "PEDAL_START_SECONDS", 0)
+
+
+class FakeBluetooth:
+    """Stands in for Home Assistant's Bluetooth manager for one address."""
+
+    def __init__(self) -> None:
+        self.present = False
+        self.seen_cb = None
+        self.gone_cb = None
+
+    def seen(self) -> None:
+        self.present = True
+        self.seen_cb(None, None)
+
+    def gone(self) -> None:
+        self.present = False
+        self.gone_cb(None)
+
+
+@pytest.fixture
+def ble(hass, monkeypatch):
+    fake = FakeBluetooth()
+    hass.config.components.add("bluetooth")
+
+    def register(h, cb, matcher, mode):
+        assert matcher["address"] == "AA:BB:CC:DD:EE:FF"
+        fake.seen_cb = cb
+        return lambda: None
+
+    def track(h, cb, address, connectable=True):
+        fake.gone_cb = cb
+        return lambda: None
+
+    api = SimpleNamespace(
+        async_address_present=lambda h, a, connectable=True: fake.present,
+        async_register_callback=register,
+        async_track_unavailable=track,
+        BluetoothCallbackMatcher=lambda **kw: kw,
+        BluetoothScanningMode=SimpleNamespace(ACTIVE="active", PASSIVE="passive"),
+    )
+    monkeypatch.setattr(ctl, "_bluetooth", lambda: api)
+    return fake
 
 
 class FakeElliptical:
@@ -100,7 +144,9 @@ class FakeElliptical:
 @pytest.fixture
 async def ftms(hass: HomeAssistant):
     """Register a fake FTMS device with all the entities the integration looks for."""
-    ftms_entry = MockConfigEntry(domain="ftms", title="My elliptical", unique_id="AA:BB")
+    ftms_entry = MockConfigEntry(
+        domain="ftms", title="My elliptical", unique_id="AA:BB", data={"address": "AA:BB:CC:DD:EE:FF"}
+    )
     ftms_entry.add_to_hass(hass)
     dev = dr.async_get(hass).async_get_or_create(
         config_entry_id=ftms_entry.entry_id,
@@ -130,7 +176,12 @@ async def ftms(hass: HomeAssistant):
 
 
 @pytest.fixture
-async def setup(hass: HomeAssistant, ftms, monkeypatch):
+def entry_options():
+    return {}
+
+
+@pytest.fixture
+async def setup(hass: HomeAssistant, ftms, ble, entry_options, monkeypatch):
     """Set up Elliptical Session on the fake elliptical; returns (controller, fake)."""
 
     async def fake_call(self, domain, service, name, **data):
@@ -142,7 +193,7 @@ async def setup(hass: HomeAssistant, ftms, monkeypatch):
         title="My elliptical",
         unique_id=ftms.device_id,
         data={CONF_DEVICE_ID: ftms.device_id},
-        options={CONF_HR_ENTITY: ftms.hr_entity, CONF_MAX_HR: 185, CONF_DISCONNECT_MINUTES: 5},
+        options={CONF_HR_ENTITY: ftms.hr_entity, CONF_MAX_HR: 185, CONF_DISCONNECT_MINUTES: 5, **entry_options},
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)

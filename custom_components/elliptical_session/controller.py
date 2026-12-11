@@ -23,6 +23,8 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 
 from .const import (
+    CONF_AUTO_CONNECT,
+    CONF_AUTO_START,
     CONF_DEVICE_ID,
     CONF_DISCONNECT_MINUTES,
     CONF_HR_ENTITY,
@@ -38,6 +40,8 @@ from .const import (
     HR_WARMUP_SECONDS,
     MAX_LEVEL,
     OPEN_ENDED_PROGRAMS,
+    PEDAL_START_COOLDOWN,
+    PEDAL_START_SECONDS,
     PROGRAM_CUSTOM,
     PROGRAM_HEART_RATE,
     PROGRAM_MANUAL,
@@ -61,6 +65,13 @@ RELOAD_WAIT = 30.0
 POLL = 0.5
 RESET_DELAY = 1.0
 START_DELAY = 2.0
+
+
+def _bluetooth():
+    """Home Assistant's Bluetooth API, imported only when Bluetooth is running."""
+    from homeassistant.components import bluetooth  # noqa: PLC0415
+
+    return bluetooth
 
 
 def _clamp(value: int, lo: int, hi: int) -> int:
@@ -121,6 +132,10 @@ class SessionController:
         self._disconnect_unsub: Callable[[], None] | None = None
         self._lock = asyncio.Lock()
         self._busy = False
+        self.connecting = False
+        self.address: str | None = None
+        self._asleep: bool | None = None  # None = unknown (no Bluetooth info)
+        self._pedal_since: float | None = None
 
     # ------------------------------------------------------------ setup
     @staticmethod
@@ -154,6 +169,14 @@ class SessionController:
     def disconnect_minutes(self) -> float:
         return float(self.options.get(CONF_DISCONNECT_MINUTES, DEFAULT_DISCONNECT_MINUTES))
 
+    @property
+    def auto_connect(self) -> bool:
+        return bool(self.options.get(CONF_AUTO_CONNECT, True))
+
+    @property
+    def auto_start(self) -> bool:
+        return bool(self.options.get(CONF_AUTO_START, True))
+
     async def async_setup(self) -> None:
         stored = await self._store.async_load() or {}
         self.settings.update({k: v for k, v in (stored.get("settings") or {}).items() if k in DEFAULT_SETTINGS})
@@ -172,6 +195,7 @@ class SessionController:
         self._unsubs.append(
             async_track_time_interval(self.hass, self._hr_program_tick, timedelta(seconds=HR_ADJUST_INTERVAL))
         )
+        self._watch_bluetooth()
         # After a restart: if we're not in a session but still connected, let go later.
         if not self.active and self._is_on("connection"):
             self._schedule_disconnect()
@@ -201,6 +225,11 @@ class SessionController:
                 cfg = self.hass.config_entries.async_get_entry(entry_id)
                 if cfg and cfg.domain == "ftms":
                     self.ftms_entry_id = entry_id
+                    self.address = cfg.data.get("address") or self.address
+            if not self.address:
+                for kind, value in device.connections:
+                    if kind == dr.CONNECTION_BLUETOOTH:
+                        self.address = value.upper()
         missing = [k for k in ("time", "resistance", "set_resistance", "start", "stop", "pause", "reset") if k not in found]
         if missing:
             _LOGGER.warning("Elliptical: FTMS entities not found for %s (enable them in the FTMS integration)", missing)
@@ -424,11 +453,19 @@ class SessionController:
                 return
 
             self._cancel_disconnect()
-            if not await self._ensure_connected():
+            self.connecting = True
+            self._notify()
+            try:
+                ok = await self._ensure_connected()
+            finally:
+                self.connecting = False
+                self._notify()
+            if not ok:
                 persistent_notification.async_create(
                     self.hass,
-                    "Couldn't connect to the elliptical. Check that it's switched on and "
-                    "that the iConsole+ app isn't connected, then press Start again.",
+                    "Couldn't connect to the elliptical. Wake the console (press a key or "
+                    "pedal a few strokes), check that the iConsole+ app isn't connected, "
+                    "then press Start again.",
                     title="Elliptical",
                     notification_id=NOTIFICATION_ID,
                 )
@@ -501,6 +538,101 @@ class SessionController:
             data["entity_id"] = session_eid
         self.hass.bus.async_fire("logbook_entry", data)
 
+    # ------------------------------------------------------------ wake detection
+    def _watch_bluetooth(self) -> None:
+        """Notice when the console wakes up (starts advertising again)."""
+        if not self.address or "bluetooth" not in self.hass.config.components:
+            return
+        try:
+            bluetooth = _bluetooth()
+            self._asleep = not bluetooth.async_address_present(self.hass, self.address, connectable=True)
+            self._unsubs.append(
+                bluetooth.async_register_callback(
+                    self.hass,
+                    self._ble_seen,
+                    bluetooth.BluetoothCallbackMatcher(address=self.address, connectable=True),
+                    bluetooth.BluetoothScanningMode.ACTIVE,
+                )
+            )
+            self._unsubs.append(
+                bluetooth.async_track_unavailable(self.hass, self._ble_gone, self.address, connectable=True)
+            )
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Elliptical: Bluetooth tracking unavailable", exc_info=True)
+
+    @callback
+    def _ble_gone(self, _info=None) -> None:
+        # A connected console usually stops advertising; that isn't sleep.
+        if self._is_on("connection") or self.active:
+            return
+        self._asleep = True
+
+    @callback
+    def _ble_seen(self, _info=None, _change=None) -> None:
+        if not self._asleep:
+            return
+        self._asleep = False
+        if (
+            not self.auto_connect
+            or self.active
+            or self._busy
+            or self.connecting
+            or self._is_on("connection")
+        ):
+            return
+        _LOGGER.debug("Elliptical: console woke up, connecting")
+        self.hass.async_create_task(self._wake_connect())
+
+    async def _wake_connect(self) -> None:
+        if self._busy or self.active:
+            return
+        self._busy = True
+        self.connecting = True
+        self._notify()
+        try:
+            ok = await self._ensure_connected()
+        finally:
+            self.connecting = False
+            self._busy = False
+            self._notify()
+        if ok and not self.active:
+            self._schedule_disconnect()
+            self._check_pedalling()
+
+    # ------------------------------------------------------------ auto-start
+    def _check_pedalling(self) -> None:
+        if (
+            not self.auto_start
+            or self.state not in (STATE_IDLE, STATE_FINISHED)
+            or self._busy
+            or self.connecting
+            or not self.connected
+        ):
+            self._pedal_since = None
+            return
+        end = self.session.get("end_ts")
+        if self.state == STATE_FINISHED and end and time.time() - end < PEDAL_START_COOLDOWN:
+            return
+        moving = any((self._num(k) or 0) > 0 for k in ("cadence", "step_rate", "power", "speed"))
+        if not moving:
+            self._pedal_since = None
+            return
+        now = time.monotonic()
+        if self._pedal_since is None:
+            self._pedal_since = now
+            if PEDAL_START_SECONDS > 0:
+                return
+        if now - self._pedal_since >= PEDAL_START_SECONDS:
+            self._pedal_since = None
+            _LOGGER.debug("Elliptical: pedalling detected, starting a session")
+            self.hass.async_create_task(self._auto_start())
+
+    async def _auto_start(self) -> None:
+        try:
+            await self.async_start()
+        except HomeAssistantError as err:
+            _LOGGER.warning("Elliptical: automatic start failed: %s", err)
+
     # ------------------------------------------------------------ auto-disconnect
     def _cancel_disconnect(self) -> None:
         if self._disconnect_unsub:
@@ -536,6 +668,8 @@ class SessionController:
                 self._cancel_disconnect()
         if eid == self.ftms.get("time"):
             self.hass.async_create_task(self._run_program())
+        if eid in (self.ftms.get(k) for k in ("cadence", "step_rate", "power", "speed")):
+            self._check_pedalling()
         self._notify()
 
     async def _run_program(self) -> None:

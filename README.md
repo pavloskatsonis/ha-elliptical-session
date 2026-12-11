@@ -18,8 +18,11 @@ session runs from Home Assistant:
   Z2 60–70 %, Z3 70–80 %, Z4 80–90 %, Z5 90 % and above. Average and max per session.
 - **Session graphs:** heart rate, cadence, power and resistance on one time axis, from
   Home Assistant's history.
-- **Connects only when needed:** Start connects to the elliptical, and Home Assistant lets
-  go a few minutes after the session ends. The console then works on its own again.
+- **Connects only when needed:** Home Assistant connects when the console wakes up (press
+  a key or pedal), and lets go a few minutes after the session ends. The console then works
+  on its own again.
+- **Pedal to start:** once connected, a few seconds of pedalling starts a session with the
+  selected program. Start on the card works too.
 - **Logbook entry per session:** program, time, km, kcal and heart rate.
 
 ## Install
@@ -32,6 +35,8 @@ session runs from Home Assistant:
      console's heart rate is used if it reports one.
    - **Maximum heart rate:** the zones are calculated from it.
    - **Disconnect after a session:** default 5 minutes.
+   - **Connect when the console wakes up** and **Start a session when you begin pedalling:**
+     both on by default.
 
    You can change these later under the integration's **Configure**.
 4. Add the card to a dashboard. A Panel view works best on a tablet:
@@ -61,6 +66,20 @@ can be used in automations.
 It finds the elliptical's entities by their FTMS keys, so renaming them doesn't break
 anything. It needs these FTMS sensors to be **enabled**: *Time elapsed*, *Resistance level*,
 *Distance total*, *Energy total*, *Power*, *Cadence* or *Step rate*, and *Speed*.
+
+## How waking and pedal-start work
+
+Many consoles stop advertising over Bluetooth while they sleep, and they can't be
+connected then. When the console has been silent for about 3 minutes (Home Assistant's
+Bluetooth timeout) and then advertises again, the integration takes that as "woke up" and
+connects. If nobody pedals, it disconnects again after the idle time.
+
+Once connected and without a session, pedalling for 3 seconds starts one. This doesn't
+happen within a minute of stopping a session, so coasting down after Stop doesn't start a
+new one. If you wake the console again within about 3 minutes of it going quiet, Home
+Assistant may not notice the wake-up. In that case, press Start.
+
+Both behaviours can be switched off under the integration's **Configure**.
 
 ## Moving from the YAML package
 
