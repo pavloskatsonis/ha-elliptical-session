@@ -1,0 +1,48 @@
+name: Release notes
+
+# Fills an empty GitHub release description with that version's section of
+# CHANGELOG.md. HACS shows the release description in Home Assistant's update
+# dialog. Runs when a release is published; run it by hand (Actions tab →
+# Release notes → Run workflow) to fill in older releases. Releases that
+# already have a description are left alone.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fill empty release notes from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          if [ -n "${TAG:-}" ]; then
+            tags="$TAG"
+          else
+            tags=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName')
+          fi
+          for tag in $tags; do
+            body=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+            if [ -n "$(printf '%s' "$body" | tr -d '[:space:]')" ]; then
+              echo "$tag: already has notes, skipped"
+              continue
+            fi
+            version="${tag#v}"
+            awk -v v="$version" '$0 == "## " v {f=1; next} /^## /{f=0} f' CHANGELOG.md \
+              | sed -e '/./,$!d' > notes.md
+            if [ -z "$(tr -d '[:space:]' < notes.md)" ]; then
+              echo "$tag: no section '## $version' in CHANGELOG.md, skipped"
+              continue
+            fi
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+            echo "$tag: notes filled in"
+          done
