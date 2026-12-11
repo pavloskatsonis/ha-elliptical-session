@@ -34,7 +34,10 @@ connected, so the whole session runs from Home Assistant:
   a key or pedal), and lets go a few minutes after the session ends. The console then works
   on its own again.
 - **Pedal to start:** once connected, a few seconds of pedalling starts a session with the
-  selected program. Start on the card works too.
+  selected program. Start on the card works too, even while the console is still dark: it
+  waits for you to wake it.
+- **Reconnects by itself:** if the connection drops during a session, it reconnects and
+  restores the level. The session keeps going.
 - **Session history:** every session is recorded second by second and kept permanently. The
   card lists them, and tapping one shows its graphs.
 - **Exports (optional):** after each session, TCX and/or CSV files go to a local folder
@@ -100,8 +103,8 @@ The integration creates one device, **Elliptical**:
 `sensor.elliptical_session` also reports `sessions` (how many are stored), `exports` (the
 active destinations) and `export_status` (per destination: `ok`, `pending` or `error: …`).
 
-**Actions:** `elliptical_session.start`, `.pause`, `.stop` and `.adjust_level` (`delta`)
-can be used in automations.
+**Actions:** `elliptical_session.start`, `.pause`, `.stop`, `.connect` and `.adjust_level`
+(`delta`) can be used in automations.
 
 It finds the elliptical's entities by their FTMS keys, so renaming them doesn't break
 anything. It needs these FTMS sensors to be **enabled**: *Time elapsed*, *Resistance level*,
@@ -165,6 +168,11 @@ happen within a minute of stopping a session, so coasting down after Stop doesn'
 new one. If you wake the console again within about 3 minutes of it going quiet, Home
 Assistant may not notice the wake-up. In that case, press Start.
 
+The integration asks for a connection only while the console is awake. Asking a sleeping
+console makes the FTMS integration restart itself, and Home Assistant restarts it again
+when the console wakes up. Restarts that pile up like this drop the connection that was
+just made. So after you press Start, it waits up to 90 seconds for the console to wake.
+
 Both behaviours can be switched off under the integration's **Configure**.
 
 ## Troubleshooting
@@ -172,6 +180,8 @@ Both behaviours can be switched off under the integration's **Configure**.
 - **Start says it couldn't connect.** Wake the console (press a key or pedal), close the
   console's own app on your phone, then try again. Most FTMS consoles accept only one
   Bluetooth connection at a time.
+- **The FTMS device says "Failed setup, will retry".** That's normal while the console
+  sleeps. Home Assistant sets it up again as soon as the console wakes up.
 - **The program doesn't change the resistance.** Check that the FTMS device has a *Target
   resistance* control. Some consoles report resistance but don't accept commands.
 - **"FTMS entities not found" in the log.** Enable the listed sensors on the FTMS device,

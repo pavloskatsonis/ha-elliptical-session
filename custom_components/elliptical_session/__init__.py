@@ -52,6 +52,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def stop(call: ServiceCall) -> None:
         await _controller(call).async_stop()
 
+    async def connect(call: ServiceCall) -> None:
+        await _controller(call).async_connect()
+
     async def adjust_level(call: ServiceCall) -> None:
         await _controller(call).async_adjust_level(call.data["delta"])
 
@@ -59,6 +62,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.services.async_register(DOMAIN, "start", start, vol.Schema(_ENTRY_SCHEMA))
     hass.services.async_register(DOMAIN, "pause", pause, vol.Schema(_ENTRY_SCHEMA))
     hass.services.async_register(DOMAIN, "stop", stop, vol.Schema(_ENTRY_SCHEMA))
+    hass.services.async_register(DOMAIN, "connect", connect, vol.Schema(_ENTRY_SCHEMA))
     hass.services.async_register(
         DOMAIN,
         "adjust_level",

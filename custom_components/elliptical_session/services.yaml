@@ -16,6 +16,12 @@ stop:
       selector:
         config_entry:
           integration: elliptical_session
+connect:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: elliptical_session
 adjust_level:
   fields:
     entry_id:

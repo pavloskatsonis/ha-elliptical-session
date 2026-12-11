@@ -8,7 +8,7 @@
  *   graph: true                         # optional, session graphs
  */
 
-const CARD_VERSION = "2.2.0";
+const CARD_VERSION = "2.3.0";
 const DOMAIN = "elliptical_session";
 const MAX_LEVEL = 32;
 
@@ -425,7 +425,7 @@ class EllipticalCard extends HTMLElement {
       case "stop":
         return press("stop");
       case "connect":
-        return this._call("switch", "turn_on", { entity_id: this._e.connection });
+        return this._call(DOMAIN, "connect", { entry_id: this._entryId });
       case "level":
         // The integration decides: shift the program during a session, else set the level.
         return this._call(DOMAIN, "adjust_level", { entry_id: this._entryId, delta: Number(el.dataset.delta) });
@@ -877,13 +877,16 @@ class EllipticalCard extends HTMLElement {
               ? `<div class="info"><ha-icon icon="mdi:bluetooth-connect"></ha-icon>
                   <span>Connected · start pedalling to begin ${m.program}</span></div>`
               : ""
+            : m.active && m.connecting
+            ? `<div class="warn"><ha-icon icon="mdi:bluetooth-connect"></ha-icon>
+                <span>Lost the connection · reconnecting… keep pedalling, or press a key on the console.</span></div>`
             : m.active
             ? `<div class="warn"><ha-icon icon="mdi:bluetooth-off"></ha-icon>
                 <span>Lost the connection to the elliptical. Check that it's on and the iConsole+ app is closed.</span>
                 <button class="mini wide" data-action="connect">Reconnect</button></div>`
             : m.connecting
             ? `<div class="info"><ha-icon icon="mdi:bluetooth-connect"></ha-icon>
-                <span>Connecting to the elliptical… if it takes long, wake the console by pressing a key or pedalling.</span></div>`
+                <span>Connecting… wake the console if it's dark: press a key or pedal a few strokes.</span></div>`
             : `<div class="info"><ha-icon icon="mdi:bluetooth"></ha-icon>
                 <span>${
                   m.autoConnect

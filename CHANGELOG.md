@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.0
+- Start no longer drops the connection when the console was asleep. It asks for a
+  connection only once the console is awake, and leaves a waiting FTMS integration to
+  Home Assistant, instead of restarting it on top. Restarts that piled up used to drop the
+  connection right after the session started.
+- After you press Start, it waits up to 90 seconds for you to wake the console.
+- The session only shows as running once the console has actually started. If the
+  connection drops while starting, it tries once more.
+- If the connection drops during a session, it reconnects by itself and restores the level.
+- New action `elliptical_session.connect`; the card's Reconnect button uses it.
+
 ## 1.3.4
 - Uses the device's single `config_entry_id` on newer Home Assistant versions, instead of the
   deprecated `config_entries` (which stops working in 2027.10). Older versions still work.

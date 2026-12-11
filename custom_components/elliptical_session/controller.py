@@ -10,7 +10,7 @@ import time
 from typing import Any
 
 from homeassistant.components import persistent_notification
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -75,8 +75,14 @@ STORAGE_VERSION = 1
 NOTIFICATION_ID = f"{DOMAIN}_connect_failed"
 
 # Timings (overridable in tests)
-CONNECT_WAIT = 15.0
-RELOAD_WAIT = 30.0
+CONNECT_TIMEOUT = 90.0  # Start / Reconnect: time to wake the console
+WAKE_CONNECT_TIMEOUT = 60.0  # console woke up by itself
+RECONNECT_TIMEOUT = 600.0  # connection lost during a session
+STABLE_SECONDS = 2.0  # connected this long before we send commands
+ATTEMPT_GAP = 20.0  # between our own connect attempts
+RETRY_KICK_AFTER = 15.0  # console advertising, FTMS still waiting to retry
+ADVERT_FRESH = 10.0  # an advertisement this recent means the console is awake
+START_ATTEMPTS = 2
 POLL = 0.5
 RESET_DELAY = 1.0
 START_DELAY = 2.0
@@ -160,6 +166,7 @@ class SessionController:
         self._lock = asyncio.Lock()
         self._busy = False
         self.connecting = False
+        self._reconnect_task: asyncio.Task | None = None
         self.address: str | None = None
         self._asleep: bool | None = None  # None = unknown (no Bluetooth info)
         self._pedal_since: float | None = None
@@ -242,12 +249,16 @@ class SessionController:
         # After a restart: if we're not in a session but still connected, let go later.
         if not self.active and self._is_on("connection"):
             self._schedule_disconnect()
+        # Restarted mid-session without a connection: get it back.
+        self._maybe_reconnect()
 
     async def async_unload(self) -> None:
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
         self._cancel_disconnect()
+        if self._reconnect_task:
+            self._reconnect_task.cancel()
         await self._store.async_save(self._data_to_store())
         if self.active and self.samples:
             await self.archive.async_save_current(self.samples)
@@ -441,6 +452,13 @@ class SessionController:
         eid = self.ftms.get(name)
         if not eid:
             raise HomeAssistantError(f"Elliptical entity '{name}' not found")
+        if not self._available(name):
+            # Home Assistant only logs a warning for an unavailable entity, so
+            # the command would silently go nowhere.
+            raise HomeAssistantError("The elliptical isn't connected")
+        await self._service_call(domain, service, name, eid, data)
+
+    async def _service_call(self, domain: str, service: str, name: str, eid: str, data: dict[str, Any]) -> None:
         await self.hass.services.async_call(domain, service, {"entity_id": eid, **data}, blocking=True)
 
     async def _press(self, name: str) -> None:
@@ -449,38 +467,70 @@ class SessionController:
     async def _set_resistance(self, level: int) -> None:
         await self._call("number", "set_value", "set_resistance", value=level)
 
-    async def _wait_until(self, check: Callable[[], bool], timeout: float) -> bool:
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
-            if check():
-                return True
-            await asyncio.sleep(POLL)
-        return check()
+    def _ftms_state(self) -> ConfigEntryState | None:
+        entry = self.hass.config_entries.async_get_entry(self.ftms_entry_id) if self.ftms_entry_id else None
+        return entry.state if entry else None
 
-    async def _ensure_connected(self) -> bool:
-        if self._available("start"):
+    def _console_awake(self) -> bool:
+        """True if the console advertised a moment ago (a sleeping console is silent)."""
+        if not self.address or "bluetooth" not in self.hass.config.components:
+            return True  # no Bluetooth information: just try
+        try:
+            info = _bluetooth().async_last_service_info(self.hass, self.address, connectable=True)
+        except Exception:  # noqa: BLE001
             return True
-        if "connection" in self.ftms:
-            try:
-                await self._call("switch", "turn_on", "connection")
-            except Exception:  # noqa: BLE001
-                _LOGGER.debug("Elliptical: connection switch failed", exc_info=True)
-            if await self._wait_until(lambda: self._available("start"), CONNECT_WAIT):
-                return True
-        # The FTMS integration may be waiting to retry (machine was off when HA
-        # started). Reloading it forces a fresh connect.
-        if self.ftms_entry_id:
-            try:
-                await self.hass.config_entries.async_reload(self.ftms_entry_id)
-            except Exception:  # noqa: BLE001
-                _LOGGER.debug("Elliptical: FTMS reload failed", exc_info=True)
-            self._resolve_ftms()
-            if not self._available("start") and "connection" in self.ftms:
-                try:
-                    await self._call("switch", "turn_on", "connection")
-                except Exception:  # noqa: BLE001
-                    pass
-            return await self._wait_until(lambda: self._available("start"), RELOAD_WAIT)
+        return info is not None and time.monotonic() - info.time < ADVERT_FRESH
+
+    async def _try_switch_on(self) -> None:
+        try:
+            await self._call("switch", "turn_on", "connection")
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Elliptical: connection switch failed", exc_info=True)
+
+    async def _connect(self, timeout: float, keep_going: Callable[[], bool] = lambda: True) -> bool:
+        """Wait until the elliptical is connected, nudging the FTMS integration gently.
+
+        Asks for a connection only while the console is awake (advertising).
+        Asking while it sleeps makes the FTMS integration restart itself, and
+        Home Assistant restarts it again when the console wakes; restarts that
+        pile up drop a connection that was just made. So: connect once, and
+        leave a waiting FTMS integration to Home Assistant, which retries it as
+        soon as the console shows up.
+        """
+        end = time.monotonic() + timeout
+        stable_since: float | None = None
+        awake_since: float | None = None
+        last_attempt = float("-inf")
+        attempt: asyncio.Task | None = None
+        while time.monotonic() < end and keep_going():
+            now = time.monotonic()
+            if self._available("start") and self._is_on("connection"):
+                if stable_since is None:
+                    stable_since = now
+                if now - stable_since >= STABLE_SECONDS:
+                    return True
+                await asyncio.sleep(POLL)
+                continue
+            stable_since = None
+            awake = self._console_awake()
+            awake_since = (awake_since or now) if awake else None
+            state = self._ftms_state()
+            busy = attempt is not None and not attempt.done()
+            if not busy and awake and now - last_attempt >= ATTEMPT_GAP:
+                if state is ConfigEntryState.LOADED:
+                    last_attempt = now
+                    _LOGGER.debug("Elliptical: console awake, connecting")
+                    attempt = self.hass.async_create_task(self._try_switch_on())
+                elif (
+                    state is ConfigEntryState.SETUP_RETRY
+                    and awake_since is not None
+                    and now - awake_since >= RETRY_KICK_AFTER
+                ):
+                    # Home Assistant normally retries it on the first advertisement.
+                    last_attempt = now
+                    _LOGGER.debug("Elliptical: FTMS still waiting to retry, reloading it once")
+                    self.hass.config_entries.async_schedule_reload(self.ftms_entry_id)
+            await asyncio.sleep(POLL)
         return False
 
     # ------------------------------------------------------------ session control
@@ -501,12 +551,20 @@ class SessionController:
             self._cancel_disconnect()
             self.connecting = True
             self._notify()
+            ok = started = False
             try:
-                ok = await self._ensure_connected()
+                for n in range(START_ATTEMPTS):
+                    ok = await self._connect(CONNECT_TIMEOUT)
+                    if not ok:
+                        break
+                    if await self._begin_on_console():
+                        started = True
+                        break
+                    _LOGGER.warning("Elliptical: connection dropped while starting (attempt %s)", n + 1)
             finally:
                 self.connecting = False
                 self._notify()
-            if not ok:
+            if not started:
                 persistent_notification.async_create(
                     self.hass,
                     "Couldn't connect to the elliptical. Wake the console (press a key or "
@@ -520,11 +578,6 @@ class SessionController:
                 raise HomeAssistantError("Couldn't connect to the elliptical")
             persistent_notification.async_dismiss(self.hass, NOTIFICATION_ID)
 
-            await self._press("reset")
-            await asyncio.sleep(RESET_DELAY)
-            await self._press("start")
-            await asyncio.sleep(START_DELAY)
-
             self.session.update(
                 self._blank_session()
                 | {
@@ -537,13 +590,85 @@ class SessionController:
             self.samples = []
             if self.settings["program"] in OPEN_ENDED_PROGRAMS:
                 level = _clamp(int(min(self.settings["level_min"], self.settings["level_max"])), 1, MAX_LEVEL)
-                await self._set_resistance(level)
                 self.session["applied"] = level
+                try:
+                    await self._set_resistance(level)
+                except HomeAssistantError:
+                    _LOGGER.debug("Elliptical: couldn't set the first level", exc_info=True)
             self._save()
             self._notify()
             await self._run_program()
         finally:
             self._busy = False
+
+    async def _begin_on_console(self) -> bool:
+        """Reset and start the console's own session. False if the connection dropped."""
+        try:
+            await self._press("reset")
+            await asyncio.sleep(RESET_DELAY)
+            await self._press("start")
+            await asyncio.sleep(START_DELAY)
+        except Exception:  # noqa: BLE001 - unavailable, or the FTMS write failed
+            _LOGGER.debug("Elliptical: start sequence failed", exc_info=True)
+            return False
+        return self.connected
+
+    async def async_connect(self) -> None:
+        """Connect on request (the card's Reconnect), outside of Start."""
+        if self._busy or self.connecting:
+            return
+        self._busy = True
+        self._cancel_disconnect()
+        self.connecting = True
+        self._notify()
+        try:
+            ok = await self._connect(CONNECT_TIMEOUT)
+        finally:
+            self.connecting = False
+            self._busy = False
+            self._notify()
+        if ok:
+            await self._after_reconnect()
+        if not self.active:
+            self._schedule_disconnect()
+        if not ok:
+            raise HomeAssistantError("Couldn't connect to the elliptical. Wake the console and try again.")
+
+    async def _after_reconnect(self) -> None:
+        """Back in a session after a dropped connection: put the level back."""
+        level = int(self.session.get("applied") or 0)
+        if self.active and level:
+            try:
+                await self._set_resistance(level)
+            except HomeAssistantError:
+                _LOGGER.debug("Elliptical: couldn't restore the level", exc_info=True)
+
+    def _maybe_reconnect(self) -> None:
+        if (
+            not self.active
+            or self.connected
+            or self._busy
+            or self.connecting
+            or (self._reconnect_task and not self._reconnect_task.done())
+        ):
+            return
+        _LOGGER.info("Elliptical: connection lost during a session, reconnecting")
+        # In the background: it may wait minutes for the console.
+        self._reconnect_task = self.entry.async_create_background_task(
+            self.hass, self._auto_reconnect(), "elliptical_session reconnect"
+        )
+
+    async def _auto_reconnect(self) -> None:
+        self.connecting = True
+        self._notify()
+        try:
+            ok = await self._connect(RECONNECT_TIMEOUT, keep_going=lambda: self.active)
+        finally:
+            self.connecting = False
+            self._notify()
+        if ok:
+            _LOGGER.info("Elliptical: reconnected")
+            await self._after_reconnect()
 
     async def async_pause(self) -> None:
         if self.state != STATE_RUNNING:
@@ -776,7 +901,7 @@ class SessionController:
         self.connecting = True
         self._notify()
         try:
-            ok = await self._ensure_connected()
+            ok = await self._connect(WAKE_CONNECT_TIMEOUT)
         finally:
             self.connecting = False
             self._busy = False
@@ -856,6 +981,8 @@ class SessionController:
             self.hass.async_create_task(self._run_program())
         if eid in (self.ftms.get(k) for k in ("cadence", "step_rate", "power", "speed")):
             self._check_pedalling()
+        if eid in (self.ftms.get("connection"), self.ftms.get("start")):
+            self._maybe_reconnect()
         self._notify()
 
     async def _run_program(self) -> None:

@@ -176,6 +176,16 @@
         }
       }
     },
+    "connect": {
+      "name": "Connect",
+      "description": "Connect to the elliptical, waiting up to 90 seconds for its console to wake up. During a session, also restores the level.",
+      "fields": {
+        "entry_id": {
+          "name": "Elliptical",
+          "description": "Only needed with more than one elliptical."
+        }
+      }
+    },
     "adjust_level": {
       "name": "Adjust level",
       "description": "During a program, shifts the whole program up or down; otherwise changes the resistance directly.",

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
@@ -36,8 +38,12 @@ def auto_enable_custom_integrations(enable_custom_integrations):
 
 @pytest.fixture(autouse=True)
 def fast_timings(monkeypatch):
-    monkeypatch.setattr(ctl, "CONNECT_WAIT", 0.2)
-    monkeypatch.setattr(ctl, "RELOAD_WAIT", 0.2)
+    monkeypatch.setattr(ctl, "CONNECT_TIMEOUT", 0.5)
+    monkeypatch.setattr(ctl, "WAKE_CONNECT_TIMEOUT", 0.5)
+    monkeypatch.setattr(ctl, "RECONNECT_TIMEOUT", 2)
+    monkeypatch.setattr(ctl, "STABLE_SECONDS", 0.03)
+    monkeypatch.setattr(ctl, "ATTEMPT_GAP", 0.1)
+    monkeypatch.setattr(ctl, "RETRY_KICK_AFTER", 0.1)
     monkeypatch.setattr(ctl, "POLL", 0.01)
     monkeypatch.setattr(ctl, "RESET_DELAY", 0)
     monkeypatch.setattr(ctl, "START_DELAY", 0)
@@ -45,10 +51,13 @@ def fast_timings(monkeypatch):
 
 
 class FakeBluetooth:
-    """Stands in for Home Assistant's Bluetooth manager for one address."""
+    """Stands in for Home Assistant's Bluetooth manager for one address.
+
+    `present` means the console is awake and advertising.
+    """
 
     def __init__(self) -> None:
-        self.present = False
+        self.present = True
         self.seen_cb = None
         self.gone_cb = None
 
@@ -77,6 +86,9 @@ def ble(hass, monkeypatch):
 
     api = SimpleNamespace(
         async_address_present=lambda h, a, connectable=True: fake.present,
+        async_last_service_info=lambda h, a, connectable=True: (
+            SimpleNamespace(time=time.monotonic()) if fake.present else None
+        ),
         async_register_callback=register,
         async_track_unavailable=track,
         BluetoothCallbackMatcher=lambda **kw: kw,
@@ -95,6 +107,7 @@ class FakeElliptical:
         self.calls: list[tuple[str, str, str, dict[str, Any]]] = []
         self.connected = False
         self.connectable = True
+        self.drop_on_reset = 0  # this many reset commands drop the connection
         self.level = 4
 
     def set(self, name: str, value: Any) -> None:
@@ -132,6 +145,10 @@ class FakeElliptical:
             self.set("resistance", self.level)
             self.set("set_resistance", self.level)
         elif (domain, service, name) == ("button", "press", "reset"):
+            if self.drop_on_reset:
+                self.drop_on_reset -= 1
+                self.go_offline()
+                return
             self.set("time", 0)
 
     def presses(self) -> list[str]:
@@ -168,6 +185,7 @@ async def ftms(hass: HomeAssistant):
     hr = "sensor.band_heart_rate"
     hass.states.async_set(hr, "unknown")
     fake = FakeElliptical(hass, ids)
+    ftms_entry.mock_state(hass, ConfigEntryState.LOADED)
     fake.go_offline()
     fake.device_id = dev.id
     fake.ftms_entry = ftms_entry
@@ -184,10 +202,10 @@ def entry_options():
 async def setup(hass: HomeAssistant, ftms, ble, entry_options, monkeypatch):
     """Set up Elliptical Session on the fake elliptical; returns (controller, fake)."""
 
-    async def fake_call(self, domain, service, name, **data):
+    async def fake_service_call(self, domain, service, name, eid, data):
         return await ftms.handle(self, domain, service, name, **data)
 
-    monkeypatch.setattr(ctl.SessionController, "_call", fake_call)
+    monkeypatch.setattr(ctl.SessionController, "_service_call", fake_service_call)
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="My elliptical",

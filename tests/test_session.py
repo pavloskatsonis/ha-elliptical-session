@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 import pytest
 
 from homeassistant import config_entries
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
@@ -221,8 +223,7 @@ async def test_connect_failure_notifies(hass: HomeAssistant, setup, monkeypatch)
     assert ours and "Wake the console" in ours[0]
     assert c.connecting is False
     assert hass.states.get("sensor.elliptical_session").attributes["connecting"] is False
-    # switch first, then again after the FTMS reload fallback
-    assert len([x for x in ftms.calls if x[:3] == ("switch", "turn_on", "connection")]) == 2
+    assert [x for x in ftms.calls if x[:3] == ("switch", "turn_on", "connection")]
     assert ftms.presses() == [], "nothing is sent to an unreachable machine"
 
 
@@ -267,7 +268,8 @@ async def test_wake_connects_and_lets_go(hass: HomeAssistant, setup, ble) -> Non
     assert c.address == "AA:BB:CC:DD:EE:FF"
     seen = []
     c.async_add_listener(lambda: seen.append(c.connecting))
-    ble.seen()  # console was asleep at startup and now advertises
+    ble.gone()  # asleep
+    ble.seen()  # and now advertises
     await hass.async_block_till_done()
     assert ftms.connected and True in seen and c.connecting is False
     assert hass.states.get("sensor.elliptical_session").state == "idle", "connect only, no session"
@@ -289,6 +291,7 @@ async def test_wake_connects_and_lets_go(hass: HomeAssistant, setup, ble) -> Non
 
 async def test_silence_while_connected_is_not_sleep(hass: HomeAssistant, setup, ble) -> None:
     c, ftms = setup
+    ble.gone()
     ble.seen()
     await hass.async_block_till_done()
     assert ftms.connected
@@ -306,6 +309,7 @@ async def test_pedalling_starts_a_session(hass: HomeAssistant, setup, ble) -> No
     ftms.set("cadence", 55)  # not connected yet: nothing happens
     await hass.async_block_till_done()
     assert c.state == "idle"
+    ble.gone()
     ble.seen()
     await hass.async_block_till_done()
     ftms.set("cadence", 58)
@@ -356,3 +360,115 @@ def test_device_entry_ids_old_and_new_registry() -> None:
     assert device_entry_ids(NewDevice()) == ["ftms1"]
     assert device_entry_ids(SimpleNamespace(config_entries={"ftms1"})) == ["ftms1"]
     assert device_entry_ids(SimpleNamespace(config_entry_id=None)) == []
+
+
+# ---------------------------------------------------------------- connecting gently
+
+def _turn_ons(ftms) -> int:
+    return len([x for x in ftms.calls if x[:3] == ("switch", "turn_on", "connection")])
+
+
+async def test_start_waits_for_the_console_to_wake(hass: HomeAssistant, setup, ble, monkeypatch) -> None:
+    c, ftms = setup
+    monkeypatch.setattr(ctl, "CONNECT_TIMEOUT", 3)
+    ble.present = False  # asleep: asking now would only make the FTMS integration restart
+    task = hass.async_create_task(c.async_start())
+    await asyncio.sleep(0.3)
+    assert c.connecting and _turn_ons(ftms) == 0, "don't poke a sleeping console"
+    ble.present = True  # pedalled awake
+    await task
+    assert _turn_ons(ftms) == 1
+    assert c.state == "running" and ftms.presses()[:2] == ["reset", "start"]
+
+
+async def test_a_retrying_ftms_is_left_to_home_assistant(hass: HomeAssistant, setup, ble, monkeypatch) -> None:
+    c, ftms = setup
+    monkeypatch.setattr(ctl, "RETRY_KICK_AFTER", 5)
+    reloads = []
+    monkeypatch.setattr(hass.config_entries, "async_schedule_reload", reloads.append)
+    ftms.ftms_entry.mock_state(hass, ConfigEntryState.SETUP_RETRY)
+    for eid in ftms.ids.values():
+        hass.states.async_set(eid, "unavailable")
+    task = hass.async_create_task(c.async_start())
+    await asyncio.sleep(0.2)
+    # Home Assistant notices the console and sets the FTMS integration up again
+    ftms.ftms_entry.mock_state(hass, ConfigEntryState.LOADED)
+    ftms.go_online()
+    await task
+    assert reloads == [] and _turn_ons(ftms) == 0, "no restarts of our own on top"
+    assert c.state == "running"
+
+
+async def test_a_stuck_retry_gets_one_reload(hass: HomeAssistant, setup, ble, monkeypatch) -> None:
+    c, ftms = setup
+    monkeypatch.setattr(ctl, "CONNECT_TIMEOUT", 3)
+    reloads = []
+
+    def reload(entry_id):
+        reloads.append(entry_id)
+        ftms.ftms_entry.mock_state(hass, ConfigEntryState.LOADED)
+        ftms.go_online()
+
+    monkeypatch.setattr(hass.config_entries, "async_schedule_reload", reload)
+    ftms.ftms_entry.mock_state(hass, ConfigEntryState.SETUP_RETRY)
+    for eid in ftms.ids.values():
+        hass.states.async_set(eid, "unavailable")
+    await c.async_start()
+    assert reloads == [ftms.ftms_entry.entry_id]
+    assert c.state == "running"
+
+
+async def test_connection_dropping_while_starting_is_retried(hass: HomeAssistant, setup, ble) -> None:
+    c, ftms = setup
+    ftms.drop_on_reset = 1
+    await c.async_start()
+    assert _turn_ons(ftms) == 2
+    assert ftms.presses() == ["reset", "reset", "start"]
+    assert c.state == "running"
+
+
+async def test_never_running_without_the_machine(hass: HomeAssistant, setup, ble) -> None:
+    c, ftms = setup
+    ftms.drop_on_reset = 5
+    with pytest.raises(HomeAssistantError):
+        await c.async_start()
+    assert c.state == "idle", "the card must not say Running when the console never started"
+
+
+async def test_reconnects_during_a_session(hass: HomeAssistant, setup, ble) -> None:
+    c, ftms = setup
+    await c.async_start()
+    ftms.set("time", 1)
+    await hass.async_block_till_done()
+    level = int(c.session["applied"])
+    assert level
+    ftms.level = 1  # the console forgets the level when the connection drops
+    seen = []
+    c.async_add_listener(lambda: seen.append(c.connecting))
+    ftms.go_offline()
+    await hass.async_block_till_done()
+    await asyncio.wait_for(c._reconnect_task, 3)
+    assert True in seen, "the card says it's reconnecting"
+    await hass.async_block_till_done()
+    assert ftms.connected and not c.connecting
+    assert ftms.levels_set()[-1] == level
+    assert c.state == "running"
+
+
+async def test_reconnect_stops_with_the_session(hass: HomeAssistant, setup, ble) -> None:
+    c, ftms = setup
+    await c.async_start()
+    ble.present = False
+    ftms.go_offline()
+    await hass.async_block_till_done()
+    task = c._reconnect_task
+    assert task and not task.done()
+    await c.async_stop()
+    await asyncio.wait_for(task, 2)
+    assert not c.connecting
+
+
+async def test_reconnect_service(hass: HomeAssistant, setup, ble) -> None:
+    c, ftms = setup
+    await hass.services.async_call(DOMAIN, "connect", {}, blocking=True)
+    assert ftms.connected and c.state == "idle"
