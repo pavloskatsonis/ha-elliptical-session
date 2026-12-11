@@ -9,8 +9,12 @@ trainers) with a Bluetooth FTMS console**, in Home Assistant. It builds on the
 [Fitness Machine Service (FTMS) integration](https://github.com/dudanov/hassio-ftms),
 which connects to the machine. This integration runs the sessions.
 
-![The card during a Rolling hills session](docs/screenshot.png)
-*The card during a session, on a tablet. On a phone, the graphs move below the controls. (Screenshot with sample data.)*
+![The card after a Rolling hills session, with the program, heart-rate zones, graphs and history](https://raw.githubusercontent.com/pavloskatsonis/ha-elliptical-session/main/docs/desktop.jpg)
+*After a Rolling hills session on a wide screen: the program, heart-rate zones, the session's graphs and the history list.*
+
+<img src="https://raw.githubusercontent.com/pavloskatsonis/ha-elliptical-session/main/docs/phone.jpg" alt="The card during a Rolling hills session on a phone" width="300">
+
+*During a session on a phone, the graphs move below the controls.*
 
 Many FTMS consoles, such as the Zipro iConsole+, blank their own screen while an app is
 connected, so the whole session runs from Home Assistant:
