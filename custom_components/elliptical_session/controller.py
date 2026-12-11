@@ -89,6 +89,18 @@ def _bluetooth():
     return bluetooth
 
 
+def device_entry_ids(device) -> list[str]:
+    """Config entries of a device, on old and new Home Assistant versions.
+
+    Newer versions give a device a single `config_entry_id` and deprecate the
+    `config_entries` set (removed in 2027.10); older versions only have the set.
+    """
+    if hasattr(type(device), "config_entry_id") or "config_entry_id" in getattr(device, "__dict__", {}):
+        entry_id = getattr(device, "config_entry_id", None)
+        return [entry_id] if entry_id else []
+    return list(getattr(device, "config_entries", ()))
+
+
 def _clamp(value: int, lo: int, hi: int) -> int:
     return max(lo, min(hi, value))
 
@@ -255,7 +267,7 @@ class SessionController:
         device = dr.async_get(self.hass).async_get(device_id) if device_id else None
         self.ftms_entry_id = None
         if device:
-            for entry_id in device.config_entries:
+            for entry_id in device_entry_ids(device):
                 cfg = self.hass.config_entries.async_get_entry(entry_id)
                 if cfg and cfg.domain == "ftms":
                     self.ftms_entry_id = entry_id

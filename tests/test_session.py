@@ -15,7 +15,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.elliptical_session import controller as ctl
 from custom_components.elliptical_session.const import DOMAIN, FRONTEND_URL
-from custom_components.elliptical_session.controller import heart_rate_zone, program_levels
+from custom_components.elliptical_session.controller import device_entry_ids, heart_rate_zone, program_levels
 
 
 async def test_config_flow(hass: HomeAssistant, ftms) -> None:
@@ -341,3 +341,18 @@ async def test_both_can_be_switched_off(hass: HomeAssistant, setup, ble) -> None
     ftms.set("cadence", 62)
     await hass.async_block_till_done()
     assert c.state == "idle"
+
+
+def test_device_entry_ids_old_and_new_registry() -> None:
+    from types import SimpleNamespace
+
+    class NewDevice:  # Home Assistant 2026.10+: one entry, `config_entries` deprecated
+        config_entry_id = "ftms1"
+
+        @property
+        def config_entries(self):
+            raise AssertionError("deprecated attribute must not be used")
+
+    assert device_entry_ids(NewDevice()) == ["ftms1"]
+    assert device_entry_ids(SimpleNamespace(config_entries={"ftms1"})) == ["ftms1"]
+    assert device_entry_ids(SimpleNamespace(config_entry_id=None)) == []

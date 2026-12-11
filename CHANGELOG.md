@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.4
+- Uses the device's single `config_entry_id` on newer Home Assistant versions, instead of the
+  deprecated `config_entries` (which stops working in 2027.10). Older versions still work.
+
 ## 1.3.3
 - Translation strings no longer contain an example URL; it's passed as a placeholder (hassfest).
 
