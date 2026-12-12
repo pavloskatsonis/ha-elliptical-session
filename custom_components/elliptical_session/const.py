@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 DOMAIN = "elliptical_session"
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 
 PLATFORMS = ["sensor", "select", "number", "text", "button"]
 
 # Config / options keys
 CONF_DEVICE_ID = "device_id"
 CONF_HR_ENTITY = "hr_entity"
+CONF_BAND_ADDRESS = "band_address"
+# Mi Band / Amazfit (Huami) broadcast heart rate in their manufacturer data
+HUAMI_MANUFACTURER_ID = 0x0157
+BAND_TIMEOUT = 20  # seconds without a broadcast before the heart rate is cleared
 CONF_MAX_HR = "max_hr"
 CONF_DISCONNECT_MINUTES = "disconnect_minutes"
 CONF_AUTO_CONNECT = "auto_connect"

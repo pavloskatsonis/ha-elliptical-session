@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.0
+- Heart rate straight from a Mi Band or Amazfit band: pick the band under **Configure**
+  (or type its Bluetooth address). The integration reads its broadcasts from every
+  Bluetooth adapter and proxy at once, so one that misses a broadcast doesn't leave a gap.
+  No ESPHome package needed.
+- The band comes first, then the heart-rate sensor, then the console. The heart rate is
+  cleared after 20 seconds without a broadcast.
+- README: how to make ESPHome proxies listen most of the time.
+
 ## 1.4.0
 - Start no longer drops the connection when the console was asleep. It asks for a
   connection only once the console is awake, and leaves a waiting FTMS integration to

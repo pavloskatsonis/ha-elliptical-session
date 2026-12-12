@@ -6,6 +6,7 @@
         "description": "Pick your elliptical (from the Fitness Machine Service integration) and where heart rate comes from.",
         "data": {
           "device_id": "Elliptical",
+          "band_address": "Heart-rate band (Bluetooth)",
           "hr_entity": "Heart-rate sensor",
           "max_hr": "Maximum heart rate",
           "disconnect_minutes": "Disconnect after a session (minutes)",
@@ -13,7 +14,8 @@
           "auto_start": "Start a session when you begin pedalling"
         },
         "data_description": {
-          "hr_entity": "Optional, e.g. your band's heart-rate sensor. Without it, the console's heart rate is used if it reports one.",
+          "band_address": "Optional. A Mi Band or Amazfit band that broadcasts heart rate: pick it from the list or type its Bluetooth address. Home Assistant reads it from every Bluetooth adapter and proxy. Takes priority over the heart-rate sensor.",
+          "hr_entity": "Optional, any heart-rate sensor in Home Assistant. Without a band or sensor, the console's heart rate is used if it reports one.",
           "max_hr": "Zones: 0 below 50 %, 1 50–60 %, 2 60–70 %, 3 70–80 %, 4 80–90 %, 5 90 % and above.",
           "disconnect_minutes": "Home Assistant connects to the elliptical on Start and lets go this long after the session ends.",
           "auto_connect": "Home Assistant connects as soon as the console starts advertising (press a key or pedal), so Start is instant.",
@@ -23,6 +25,9 @@
     },
     "abort": {
       "already_configured": "This elliptical is already set up."
+    },
+    "error": {
+      "band_address": "Enter a Bluetooth address like AA:BB:CC:DD:EE:FF."
     }
   },
   "options": {
@@ -30,6 +35,7 @@
       "init": {
         "title": "Elliptical Session settings",
         "data": {
+          "band_address": "Heart-rate band (Bluetooth)",
           "hr_entity": "Heart-rate sensor",
           "max_hr": "Maximum heart rate",
           "disconnect_minutes": "Disconnect after a session (minutes)",
@@ -37,6 +43,8 @@
           "auto_start": "Start a session when you begin pedalling"
         },
         "data_description": {
+          "band_address": "Optional. A Mi Band or Amazfit band that broadcasts heart rate: pick it from the list or type its Bluetooth address. Home Assistant reads it from every Bluetooth adapter and proxy. Takes priority over the heart-rate sensor.",
+          "hr_entity": "Optional, any heart-rate sensor in Home Assistant. Without a band or sensor, the console's heart rate is used if it reports one.",
           "max_hr": "Zones: 0 below 50 %, 1 50–60 %, 2 60–70 %, 3 70–80 %, 4 80–90 %, 5 90 % and above.",
           "auto_connect": "Home Assistant connects as soon as the console starts advertising (press a key or pedal), so Start is instant.",
           "auto_start": "Once connected, a few seconds of pedalling starts a session with the selected program."
@@ -88,7 +96,8 @@
       "no_formats": "Choose at least one file format, or no destination.",
       "nextcloud_missing": "Fill in the Nextcloud settings below to save there.",
       "local_dir": "The local folder must be an absolute path (starting with /) that Home Assistant can write to.",
-      "ssl_hostname": "The certificate is valid, but it doesn't list this address. Tick \"Skip the hostname check\" and save again."
+      "ssl_hostname": "The certificate is valid, but it doesn't list this address. Tick \"Skip the hostname check\" and save again.",
+      "band_address": "Enter a Bluetooth address like AA:BB:CC:DD:EE:FF."
     }
   },
   "entity": {

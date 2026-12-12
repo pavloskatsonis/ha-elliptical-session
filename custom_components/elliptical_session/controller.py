@@ -43,6 +43,9 @@ from .const import (
     CONF_DEVICE_ID,
     CONF_DISCONNECT_MINUTES,
     CONF_HR_ENTITY,
+    CONF_BAND_ADDRESS,
+    HUAMI_MANUFACTURER_ID,
+    BAND_TIMEOUT,
     CONF_MAX_HR,
     DEFAULT_DISCONNECT_MINUTES,
     DEFAULT_MAX_HR,
@@ -135,6 +138,15 @@ def program_levels(settings: dict[str, Any]) -> list[int]:
     return [int(round(lo + (s - 1) * (hi - lo) / 9 + 1e-9)) for s in shape]
 
 
+def band_heart_rate(manufacturer_data: dict[int, bytes]) -> int | None:
+    """Heart rate from a Mi Band / Amazfit broadcast (4th byte), None if it has none."""
+    data = manufacturer_data.get(HUAMI_MANUFACTURER_ID)
+    if not data or len(data) < 4:
+        return None
+    hr = data[3]
+    return hr if 0 < hr < 0xFF else None
+
+
 def heart_rate_zone(bpm: float | None, max_hr: float) -> int | None:
     """Zone 0-5 by % of max HR (0: <50 %, 1: 50-60 %, ... 5: 90 % and up)."""
     if bpm is None or bpm <= 0 or max_hr <= 0:
@@ -167,6 +179,7 @@ class SessionController:
         self._busy = False
         self.connecting = False
         self._reconnect_task: asyncio.Task | None = None
+        self._band_hr: int | None = None
         self.address: str | None = None
         self._asleep: bool | None = None  # None = unknown (no Bluetooth info)
         self._pedal_since: float | None = None
@@ -202,6 +215,11 @@ class SessionController:
     @property
     def hr_entity(self) -> str | None:
         return self.options.get(CONF_HR_ENTITY) or None
+
+    @property
+    def band_address(self) -> str | None:
+        address = self.options.get(CONF_BAND_ADDRESS)
+        return address.upper() if address else None
 
     @property
     def disconnect_minutes(self) -> float:
@@ -246,6 +264,7 @@ class SessionController:
                 self.export_status[dest] = "pending" if self.archive.pending.get(dest) else "ok"
             self._kick_exports()
         self._watch_bluetooth()
+        self._watch_band()
         # After a restart: if we're not in a session but still connected, let go later.
         if not self.active and self._is_on("connection"):
             self._schedule_disconnect()
@@ -390,6 +409,8 @@ class SessionController:
 
     @property
     def heart_rate(self) -> float | None:
+        if self._band_hr:
+            return float(self._band_hr)
         if self.hr_entity:
             st = self.hass.states.get(self.hr_entity)
             try:
@@ -403,6 +424,8 @@ class SessionController:
 
     @property
     def heart_rate_source(self) -> str:
+        if self._band_hr:
+            return "band"
         if self.hr_entity:
             st = self.hass.states.get(self.hr_entity)
             try:
@@ -870,6 +893,45 @@ class SessionController:
             )
         except Exception:  # noqa: BLE001
             _LOGGER.debug("Elliptical: Bluetooth tracking unavailable", exc_info=True)
+
+    def _watch_band(self) -> None:
+        """Read heart rate straight from the band's broadcasts.
+
+        Home Assistant collects broadcasts from every adapter (the Pi's own
+        Bluetooth and every proxy) and keeps the freshest one per device, so a
+        broadcast missed by one adapter can still arrive through another.
+        """
+        if not self.band_address or "bluetooth" not in self.hass.config.components:
+            return
+        try:
+            bluetooth = _bluetooth()
+            self._unsubs.append(
+                bluetooth.async_register_callback(
+                    self.hass,
+                    self._band_update,
+                    bluetooth.BluetoothCallbackMatcher(address=self.band_address, connectable=False),
+                    bluetooth.BluetoothScanningMode.PASSIVE,
+                )
+            )
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Elliptical: band tracking unavailable", exc_info=True)
+            return
+        # Unchanged broadcasts don't call back, and silence never does: check every second.
+        self._unsubs.append(async_track_time_interval(self.hass, self._band_update, timedelta(seconds=1)))
+        self._band_update()
+
+    @callback
+    def _band_update(self, *_args) -> None:
+        hr = None
+        try:
+            info = _bluetooth().async_last_service_info(self.hass, self.band_address, connectable=False)
+        except Exception:  # noqa: BLE001
+            info = None
+        if info is not None and time.monotonic() - info.time <= BAND_TIMEOUT:
+            hr = band_heart_rate(info.manufacturer_data)
+        if hr != self._band_hr:
+            self._band_hr = hr
+            self._notify()
 
     @callback
     def _ble_gone(self, _info=None) -> None:

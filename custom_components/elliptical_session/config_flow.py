@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 import voluptuous as vol
@@ -34,6 +35,8 @@ from .const import (
     CONF_DEVICE_ID,
     CONF_DISCONNECT_MINUTES,
     CONF_HR_ENTITY,
+    CONF_BAND_ADDRESS,
+    HUAMI_MANUFACTURER_ID,
     CONF_MAX_HR,
     DEFAULT_DISCONNECT_MINUTES,
     DEFAULT_MAX_HR,
@@ -43,10 +46,36 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
+_MAC = re.compile(r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
 
-def _settings_schema(defaults: dict[str, Any]) -> dict:
+
+def _band_choices(hass) -> list[dict[str, str]]:
+    """Mi Band / Amazfit bands Home Assistant has heard recently."""
+    try:
+        from homeassistant.components import bluetooth  # noqa: PLC0415
+
+        infos = bluetooth.async_discovered_service_info(hass, connectable=False)
+    except Exception:  # noqa: BLE001
+        return []
+    return [
+        {"value": i.address, "label": f"{i.name or 'Band'} ({i.address})"}
+        for i in infos
+        if HUAMI_MANUFACTURER_ID in i.manufacturer_data
+    ]
+
+
+def _settings_schema(defaults: dict[str, Any], bands: list[dict[str, str]] | None = None) -> dict:
     hr_default = defaults.get(CONF_HR_ENTITY)
+    band_default = defaults.get(CONF_BAND_ADDRESS)
+    bands = list(bands or [])
+    if band_default and all(b["value"] != band_default for b in bands):
+        bands.insert(0, {"value": band_default, "label": band_default})
     return {
+        vol.Optional(
+            CONF_BAND_ADDRESS, **({"description": {"suggested_value": band_default}} if band_default else {})
+        ): selector.SelectSelector(
+            selector.SelectSelectorConfig(options=bands, custom_value=True, mode=selector.SelectSelectorMode.DROPDOWN)
+        ),
         vol.Optional(
             CONF_HR_ENTITY, **({"description": {"suggested_value": hr_default}} if hr_default else {})
         ): selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor")),
@@ -69,7 +98,17 @@ def _clean(data: dict[str, Any]) -> dict[str, Any]:
     out[CONF_DISCONNECT_MINUTES] = int(out[CONF_DISCONNECT_MINUTES])
     if not out.get(CONF_HR_ENTITY):
         out.pop(CONF_HR_ENTITY, None)
+    band = (out.get(CONF_BAND_ADDRESS) or "").strip().upper().replace("-", ":")
+    if band:
+        out[CONF_BAND_ADDRESS] = band
+    else:
+        out.pop(CONF_BAND_ADDRESS, None)
     return out
+
+
+def _band_error(data: dict[str, Any]) -> dict[str, str]:
+    band = data.get(CONF_BAND_ADDRESS)
+    return {CONF_BAND_ADDRESS: "band_address"} if band and not _MAC.match(band) else {}
 
 
 class EllipticalSessionConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -85,18 +124,20 @@ class EllipticalSessionConfigFlow(ConfigFlow, domain=DOMAIN):
             device = dr.async_get(self.hass).async_get(user_input[CONF_DEVICE_ID])
             title = (device.name_by_user or device.name) if device else "Elliptical"
             data = _clean(user_input)
-            return self.async_create_entry(
-                title=title or "Elliptical",
-                data={CONF_DEVICE_ID: data.pop(CONF_DEVICE_ID)},
-                options=data,
-            )
+            errors = _band_error(data)
+            if not errors:
+                return self.async_create_entry(
+                    title=title or "Elliptical",
+                    data={CONF_DEVICE_ID: data.pop(CONF_DEVICE_ID)},
+                    options=data,
+                )
 
         schema = vol.Schema(
             {
                 vol.Required(CONF_DEVICE_ID): selector.DeviceSelector(
                     selector.DeviceSelectorConfig(integration="ftms")
                 ),
-                **_settings_schema({}),
+                **_settings_schema(user_input or {}, _band_choices(self.hass)),
             }
         )
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
@@ -175,6 +216,7 @@ class EllipticalSessionOptionsFlow(OptionsFlow):
             nc = dict(user_input.pop("nextcloud", {}) or {})
             export = dict(user_input.pop("export", {}) or {})
             data = _clean(user_input)
+            errors = _band_error(data)
             data[CONF_EXPORT_FORMATS] = [f for f in export.get(CONF_EXPORT_FORMATS, EXPORT_FORMATS) if f in EXPORT_FORMATS]
             data[CONF_EXPORT_DESTINATIONS] = [
                 d for d in export.get(CONF_EXPORT_DESTINATIONS, []) if d in EXPORT_DESTINATIONS
@@ -183,7 +225,7 @@ class EllipticalSessionOptionsFlow(OptionsFlow):
             nc = {k: (v.strip() if isinstance(v, str) else v) for k, v in nc.items()}
             if nc.get(CONF_NC_URL) and not nc.get(CONF_NC_PASSWORD):
                 nc[CONF_NC_PASSWORD] = current.get(CONF_NC_PASSWORD, "")
-            if nc.get(CONF_NC_URL):
+            if not errors and nc.get(CONF_NC_URL):
                 errors = await self._test_nextcloud(nc)
                 data.update({k: nc.get(k) for k in NC_KEYS if nc.get(k) not in (None, "")})
                 data[CONF_NC_SKIP_HOSTNAME] = bool(nc.get(CONF_NC_SKIP_HOSTNAME))
@@ -202,7 +244,7 @@ class EllipticalSessionOptionsFlow(OptionsFlow):
 
         schema = vol.Schema(
             {
-                **_settings_schema(current),
+                **_settings_schema(current, _band_choices(self.hass)),
                 vol.Required("export"): section(_export_schema(current), {"collapsed": False}),
                 vol.Required("nextcloud"): section(
                     _nextcloud_schema(current), {"collapsed": not current.get(CONF_NC_URL)}

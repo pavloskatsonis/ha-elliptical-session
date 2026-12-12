@@ -60,6 +60,21 @@ class FakeBluetooth:
         self.present = True
         self.seen_cb = None
         self.gone_cb = None
+        self.band_cb = None
+        self.adverts: dict[str, SimpleNamespace] = {}  # other devices, e.g. a band
+
+    def advertise(self, address: str, manufacturer_data: dict[int, bytes], age: float = 0) -> None:
+        """Home Assistant's freshest broadcast from `address`, from whichever adapter."""
+        self.adverts[address] = SimpleNamespace(
+            time=time.monotonic() - age, manufacturer_data=manufacturer_data, address=address, name="Mi Smart Band 6"
+        )
+        if self.band_cb:
+            self.band_cb(self.adverts[address], None)
+
+    def last(self, address: str):
+        if address in self.adverts:
+            return self.adverts[address]
+        return SimpleNamespace(time=time.monotonic(), manufacturer_data={}) if self.present else None
 
     def seen(self) -> None:
         self.present = True
@@ -76,8 +91,11 @@ def ble(hass, monkeypatch):
     hass.config.components.add("bluetooth")
 
     def register(h, cb, matcher, mode):
-        assert matcher["address"] == "AA:BB:CC:DD:EE:FF"
-        fake.seen_cb = cb
+        if matcher["address"] == "AA:BB:CC:DD:EE:FF":
+            fake.seen_cb = cb
+        else:
+            assert matcher["connectable"] is False and mode == "passive"
+            fake.band_cb = cb
         return lambda: None
 
     def track(h, cb, address, connectable=True):
@@ -86,9 +104,7 @@ def ble(hass, monkeypatch):
 
     api = SimpleNamespace(
         async_address_present=lambda h, a, connectable=True: fake.present,
-        async_last_service_info=lambda h, a, connectable=True: (
-            SimpleNamespace(time=time.monotonic()) if fake.present else None
-        ),
+        async_last_service_info=lambda h, a, connectable=True: fake.last(a),
         async_register_callback=register,
         async_track_unavailable=track,
         BluetoothCallbackMatcher=lambda **kw: kw,

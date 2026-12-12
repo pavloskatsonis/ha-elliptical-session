@@ -52,7 +52,9 @@ connected, so the whole session runs from Home Assistant:
   set up for your elliptical. Choose the *Cross trainer* type if the setup asks.
 - **Bluetooth in Home Assistant** that reaches the machine: the host's adapter or an
   ESPHome Bluetooth proxy nearby.
-- Optional: a heart-rate sensor in Home Assistant, e.g. a band or chest strap.
+- Optional: heart rate, either from a Mi Band / Amazfit band that broadcasts it (read
+  directly, see [Heart rate from a band](#heart-rate-from-a-band)), or from any heart-rate
+  sensor in Home Assistant, e.g. a chest strap.
 
 ### Compatibility
 
@@ -71,8 +73,10 @@ it works or not.
 2. Install **Elliptical Session** and restart Home Assistant.
 3. Go to **Settings → Devices & services → Add integration → Elliptical Session**, and fill in:
    - **Elliptical:** your FTMS device.
-   - **Heart-rate sensor (optional):** e.g. a band's heart-rate sensor. Without it, the
-     console's heart rate is used if it reports one.
+   - **Heart-rate band (optional):** a Mi Band or Amazfit band, picked from the list of
+     bands Home Assistant has heard, or its Bluetooth address typed in.
+   - **Heart-rate sensor (optional):** any other heart-rate sensor. Without a band or a
+     sensor, the console's heart rate is used if it reports one.
    - **Maximum heart rate:** the zones are calculated from it.
    - **Disconnect after a session:** default 5 minutes.
    - **Connect when the console wakes up** and **Start a session when you begin pedalling:**
@@ -156,6 +160,37 @@ password has changed, the session stays queued for that destination. It's retrie
 hour and at every restart. The card's History heading shows each destination's status, with
 ⏳ next to sessions that haven't reached every destination yet.
 
+## Heart rate from a band
+
+Mi Band and Amazfit bands can broadcast your heart rate over Bluetooth while a workout runs
+on the band (Mi Band 6: start a workout on the band; on some models also turn on heart-rate
+sharing). The integration reads those broadcasts directly. There's nothing to install on
+the band's phone app, and no connection to the band, so it stays connected to its app as
+usual.
+
+Home Assistant collects broadcasts from every Bluetooth adapter: the host's own and every
+ESPHome proxy. It keeps the freshest one per device, so a broadcast that one adapter misses
+can still arrive through another. The heart rate is cleared after 20 seconds without a
+broadcast. The order is: band, then the heart-rate sensor, then the console.
+
+Tested with the Mi Smart Band 6. Other Mi Band and Amazfit models probably use the same
+format, but that's untested.
+
+**ESPHome Bluetooth proxies:** by default a proxy listens only about 10 % of the time,
+which can miss a band's broadcasts for long stretches, especially while the same proxy
+also holds the elliptical's connection. Let it listen most of the time:
+
+```yaml
+esp32_ble_tracker:
+  scan_parameters:
+    interval: 320ms
+    window: 300ms
+    active: true
+```
+
+On a proxy with Wi-Fi, keep the window at 600 ms or below (ESPHome warns otherwise); Wi-Fi
+shares the radio. On Ethernet, `interval: 1100ms` and `window: 1100ms` listens all the time.
+
 ## How waking and pedal-start work
 
 Many consoles stop advertising over Bluetooth while they sleep, and they can't be
@@ -186,8 +221,11 @@ Both behaviours can be switched off under the integration's **Configure**.
   resistance* control. Some consoles report resistance but don't accept commands.
 - **"FTMS entities not found" in the log.** Enable the listed sensors on the FTMS device,
   under its entities.
-- **No heart rate.** Select the sensor under **Configure**. Bands such as the Mi Band 6 only
-  broadcast heart rate during a workout started on the band.
+- **No heart rate.** Select the band or sensor under **Configure**. Bands such as the Mi
+  Band 6 only broadcast heart rate during a workout started on the band.
+- **Heart rate comes and goes.** The adapters don't hear the band often enough. Give
+  ESPHome proxies a longer scan window (see
+  [Heart rate from a band](#heart-rate-from-a-band)), or add a proxy closer to you.
 - **Nextcloud: "certificate couldn't be verified".** Use your server's certificate (or the
   CA that issued it) as a PEM file. If the message says the address isn't listed, tick
   **Skip the hostname check**. The log has the exact reason.
