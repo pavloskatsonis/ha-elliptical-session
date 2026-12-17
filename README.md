@@ -19,7 +19,9 @@ which connects to the machine. This integration runs the sessions.
 Many FTMS consoles, such as the Zipro iConsole+, blank their own screen while an app is
 connected, so the whole session runs from Home Assistant:
 
-- **Live session:** clock, time left, level, power, cadence, speed, distance, kcal.
+- **Live session:** clock, time left, level, heart rate, power, cadence, distance, kcal.
+  Without heart rate, speed takes its place. (FTMS ellipticals usually calculate speed from
+  cadence, so it adds little; it's still recorded and exported.)
 - **Controls:** Start / Pause / Stop, and −/+ level.
 - **Programs:** Rolling hills, Hill climb, Intervals, Fat burn and Stairs, stretched over
   your level range and duration. Custom lets you draw your own profile on the chart.

@@ -8,7 +8,7 @@
  *   graph: true                         # optional, session graphs
  */
 
-const CARD_VERSION = "2.3.0";
+const CARD_VERSION = "2.4.0";
 const DOMAIN = "elliptical_session";
 const MAX_LEVEL = 32;
 
@@ -545,13 +545,32 @@ class EllipticalCard extends HTMLElement {
     return `${segTxt} · next ${arrow} level ${next} in ${fmtTime(inS)}`;
   }
 
-  _hr(m, big) {
+  // Current heart rate, its zone colour and the session's avg/max
+  _hrInfo() {
     const s = this._st("heart");
     const hr = this._ok("heart") ? this._num("heart") : NaN;
     const has = Number.isFinite(hr) && hr > 0;
     const a = (s && s.attributes) || {};
+    const zone = has && a.zone != null ? Number(a.zone) : null;
+    const zc = zone != null ? ZONES[zone].color : "var(--secondary-text-color)";
+    const stats = [a.average != null ? `avg ${a.average}` : "", a.peak != null ? `max ${a.peak}` : ""]
+      .filter(Boolean)
+      .join(" · ");
+    return { hr, has, a, zone, zc, stats };
+  }
+
+  // Outside the Heart rate program, heart rate takes Speed's tile (on FTMS ellipticals
+  // speed is usually derived from cadence) once there is one, and stays for the session.
+  _hrTile(m) {
+    if (m.program === HR_PROGRAM) return false;
+    const { has, a } = this._hrInfo();
+    return has || a.average != null;
+  }
+
+  _hr(m, big) {
+    const { hr, has, a, zone, zc } = this._hrInfo();
     const target = this._num("hrTarget", 120);
-    if (!has && !big) return "";
+    if (!big && !this._hrTile(m)) return "";
     // Zone bounds in bpm come from the integration (% of max heart rate). Each zone
     // gets an equal-width segment; bpm is placed proportionally inside its zone.
     const mx = Number(a.max_heart_rate) || 185;
@@ -567,11 +586,7 @@ class EllipticalCard extends HTMLElement {
       while (i < n - 1 && bpm >= b[i + 1]) i++;
       return ((i + (bpm - b[i]) / (b[i + 1] - b[i])) / n) * 100;
     };
-    const zone = has && a.zone != null ? Number(a.zone) : null;
-    const zc = zone != null ? ZONES[zone].color : "var(--secondary-text-color)";
-    const stats = [a.average != null ? `avg ${a.average}` : "", a.peak != null ? `max ${a.peak}` : ""]
-      .filter(Boolean)
-      .join(" · ");
+    const { stats } = this._hrInfo();
     const isProg = m.program === HR_PROGRAM;
     const segs = ZONES.map(
       (z, i) => `<div class="zseg ${zone === i ? "on" : ""}" style="background:${z.color}" title="${b[i]}–${b[i + 1]} bpm"><span>Z${i}</span></div>`
@@ -584,12 +599,20 @@ class EllipticalCard extends HTMLElement {
       `<button class="mini" data-action="hr" data-key="${key}" data-delta="${d}">${label}</button>`;
     return `
       <div class="hr ${big ? "hrbig" : ""}">
-        <div class="hrtop">
-          <span class="hrv" style="color:${zc}"><ha-icon icon="mdi:heart-pulse"></ha-icon>${has ? Math.round(hr) : "–"}</span><small>bpm</small>
-          <span class="zt">${has ? (zone != null ? `Zone ${zone} · ${ZONES[zone].name}` : "") : "waiting for heart rate…"}</span>
-          <span class="hrstats">${stats}</span>
-        </div>
-        <div class="zones">${segs}${band}${marker}</div>
+        ${
+          big
+            ? `<div class="hrtop">
+                <span class="hrv" style="color:${zc}"><ha-icon icon="mdi:heart-pulse"></ha-icon>${has ? Math.round(hr) : "–"}</span><small>bpm</small>
+                ${has ? "" : `<span class="zt">waiting for heart rate…</span>`}
+                <span class="hrstats">${stats}</span>
+              </div>`
+            : ""
+        }
+        ${
+          big
+            ? `<div class="zones">${segs}${band}${marker}</div>`
+            : `<div class="hrline"><div class="zones">${segs}${band}${marker}</div><span class="hrstats">${stats}</span></div>`
+        }
         ${
           big
             ? `<div class="hrctl">
@@ -777,10 +800,18 @@ class EllipticalCard extends HTMLElement {
     const n = (key, digits = 0) => (this._ok(key) ? this._num(key).toFixed(digits) : "–");
     const rateKey = this._ok("stepRate") ? "stepRate" : "cadence";
     const dist = this._ok("distance") ? (this._num("distance") / 1000).toFixed(2) : "–";
+    let hrTile = "";
+    if (this._hrTile(m)) {
+      const { hr, has, zc } = this._hrInfo();
+      hrTile = `<div class="metric hrt"><div class="mv" style="color:${zc}">${
+        has ? Math.round(hr) : "–"
+      }<small> bpm</small></div><div class="ml">HR</div></div>`;
+    }
     let out =
+      hrTile +
       this._metric("Power", n("power"), " W") +
       this._metric(rateKey === "stepRate" ? "Steps" : "Cadence", n(rateKey), " /min") +
-      this._metric("Speed", n("speed", 1), " km/h") +
+      (hrTile ? "" : this._metric("Speed", n("speed", 1), " km/h")) +
       this._metric("Distance", dist, " km") +
       this._metric("Energy", n("energy"), " kcal");
     return out;
@@ -1042,7 +1073,11 @@ class EllipticalCard extends HTMLElement {
       .dash { color: var(--secondary-text-color); margin: 0 4px; white-space: nowrap; }
       .mini { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--divider-color); background: none; }
       .mini.wide { width: auto; padding: 0 12px; }
-      .hr { margin: 4px 0 8px; }
+      .hr { margin: 10px 0 0; }
+      .hrline { display:flex; align-items:center; gap: 10px; }
+      .hrline .zones { flex: 1; }
+      .hrline .hrstats { margin-left: 0; white-space: nowrap; font-size: .8em; }
+      .metric .ml { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .hr.hrbig { min-height: 160px; display:flex; flex-direction:column; justify-content:center; gap: 12px; }
       .hrtop { display:flex; align-items:baseline; gap:6px; flex-wrap: wrap; margin-bottom: 6px; }
       .hrv { font-size: 1.5em; font-weight: 600; font-variant-numeric: tabular-nums; }

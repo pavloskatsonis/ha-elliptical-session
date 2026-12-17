@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.1
+- Card: heart rate moves into the row of tiles, in place of speed, coloured by zone. The
+  separate heart-rate line is gone, and avg/max sit at the end of the zone bar, so a phone
+  shows more at once. Without heart rate, the speed tile stays.
+- Card: the zone's number and name are no longer written out; the zone bar shows it.
+
 ## 1.5.0
 - Heart rate straight from a Mi Band or Amazfit band: pick the band under **Configure**
   (or type its Bluetooth address). The integration reads its broadcasts from every
