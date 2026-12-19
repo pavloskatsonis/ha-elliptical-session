@@ -31,7 +31,8 @@ connected, so the whole session runs from Home Assistant:
 - **Heart-rate zones** by % of your maximum heart rate: Z0 below 50 %, Z1 50–60 %,
   Z2 60–70 %, Z3 70–80 %, Z4 80–90 %, Z5 90 % and above. Average and max per session.
 - **Session graphs:** heart rate, cadence, power and resistance on one time axis, from
-  Home Assistant's history.
+  Home Assistant's history. Cadence and power show their average and maximum, with a dashed
+  line at the average; time spent not pedalling is left out.
 - **Connects only when needed:** Home Assistant connects when the console wakes up (press
   a key or pedal), and lets go a few minutes after the session ends. The console then works
   on its own again.

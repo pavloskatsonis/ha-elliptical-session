@@ -8,7 +8,7 @@
  *   graph: true                         # optional, session graphs
  */
 
-const CARD_VERSION = "2.4.0";
+const CARD_VERSION = "2.5.0";
 const DOMAIN = "elliptical_session";
 const MAX_LEVEL = 32;
 
@@ -666,8 +666,8 @@ class EllipticalCard extends HTMLElement {
 
     const panels = [
       { k: "hr", label: "Heart rate", unit: "bpm" },
-      { k: "cad", label: rateLabel, unit: "/min" },
-      { k: "pow", label: "Power", unit: "W" },
+      { k: "cad", label: rateLabel, unit: "/min", stats: true },
+      { k: "pow", label: "Power", unit: "W", stats: true },
       { k: "res", label: "Resistance", unit: "", step: true },
     ];
 
@@ -680,6 +680,22 @@ class EllipticalCard extends HTMLElement {
         if (carry != null) pts.push([t0, carry]);
         for (const p of raw) if (p[0] > t0 && p[0] <= t1) pts.push(p);
         const vals = pts.map((p) => p[1]).filter((v) => v != null);
+        // Time-weighted average and max, leaving out stops (0) and gaps
+        let avg = null;
+        let max = null;
+        if (pn.stats) {
+          let sum = 0;
+          let dur = 0;
+          for (let i = 0; i < pts.length; i++) {
+            const v = pts[i][1];
+            if (v == null || !(v > 0)) continue;
+            const dt = (i + 1 < pts.length ? pts[i + 1][0] : t1) - pts[i][0];
+            sum += v * dt;
+            dur += dt;
+            if (max == null || v > max) max = v;
+          }
+          if (dur > 0) avg = sum / dur;
+        }
 
         let lo;
         let hi;
@@ -762,18 +778,22 @@ class EllipticalCard extends HTMLElement {
         const cross = hoverT != null ? `<line class="gx" x1="${x(hoverT)}" x2="${x(hoverT)}" y1="0" y2="${GH}"/>` : "";
         const shown = hoverT != null ? this._valueAt(raw, hoverT) : vals.length ? this._valueAt(raw, t1) : null;
         const valTxt = shown == null ? "–" : `${Math.round(shown)}${pn.unit ? ` <small>${pn.unit}</small>` : ""}`;
+        const statTxt = avg != null ? `<span class="gst">avg ${Math.round(avg)} · max ${Math.round(max)}</span>` : "";
+        const avgLine = avg != null ? `<line class="gavg" stroke="${C[pn.k]}" x1="0" x2="${GW}" y1="${y(avg).toFixed(1)}" y2="${y(avg).toFixed(1)}"/>` : "";
         return `
           <div class="gp">
             <div class="gh">
               <span class="key" style="background:${C[pn.k]}"></span>
               <span class="gl">${pn.label}</span>
               <span class="gv">${valTxt}</span>
+              ${statTxt}
               <span class="gr">${lo}–${hi}</span>
             </div>
             <svg class="gs" viewBox="0 0 ${GW} ${GH}" preserveAspectRatio="none" style="height:${GH}px">
               <line class="gmid" x1="0" x2="${GW}" y1="${GH / 2}" y2="${GH / 2}"/>
               ${band}
               ${area ? `<path d="${area}" fill="${C[pn.k]}" opacity=".16"/>` : ""}
+              ${avgLine}
               ${d ? `<path d="${d}" fill="none" stroke="${C[pn.k]}" class="gline"/>` : ""}
               ${cross}
             </svg>
@@ -985,6 +1005,8 @@ class EllipticalCard extends HTMLElement {
       .gl { color: var(--secondary-text-color); }
       .gv { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--primary-text-color); }
       .gv small { font-weight: 400; color: var(--secondary-text-color); }
+      .gst { font-size: .9em; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .gavg { stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-dasharray: 6 4; opacity: .7; }
       .gr { margin-left: auto; font-size: .8em; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
       .gs { width: 100%; display: block; margin-top: 2px; border-bottom: 1px solid var(--divider-color); }
       .gmid { stroke: var(--divider-color); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-dasharray: 3 3; }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.0
+- Card: the cadence and power graphs show the session's average and maximum next to their
+  name, and a dashed line at the average. Time spent not pedalling (0) is left out, so a
+  pause doesn't pull the average down. Past sessions in History show them too.
+
 ## 1.5.1
 - Card: heart rate moves into the row of tiles, in place of speed, coloured by zone. The
   separate heart-rate line is gone, and avg/max sit at the end of the zone bar, so a phone
