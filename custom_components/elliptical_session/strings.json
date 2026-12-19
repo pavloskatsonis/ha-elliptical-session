@@ -244,5 +244,18 @@
         "female": "Female"
       }
     }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "started": "Session started",
+      "paused": "Session paused",
+      "resumed": "Session resumed",
+      "finished": "Session finished",
+      "zone_changed": "Heart-rate zone changed",
+      "recovery": "Heart-rate recovery measured"
+    },
+    "extra_fields": {
+      "zone": "Only when entering zone"
+    }
   }
 }

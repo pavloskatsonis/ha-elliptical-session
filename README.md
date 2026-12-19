@@ -44,6 +44,9 @@ connected, so the whole session runs from Home Assistant:
 - **Training insight:** time in each heart-rate zone per session, this week's totals
   against a goal, 12-week trends and a check on your maximum heart rate. See
   [Training insight](#training-insight).
+- **Events for automations:** session started, paused, resumed, finished, heart-rate zone
+  changed and recovery measured, as events and as device triggers. See
+  [Automations](#automations).
 - **Calories:** estimated from the work you did and from your heart rate, and the two
   combined. See [Calories](#calories).
 - **Heart-rate recovery:** after Stop, it measures how fast your heart rate drops in the
@@ -223,6 +226,45 @@ shares the radio. On Ethernet, `interval: 1100ms` and `window: 1100ms` listens a
 
 Sessions recorded before 1.8.0 get their zones and efficiency calculated from their saved
 samples at the first start.
+
+## Automations
+
+The integration fires an event on Home Assistant's event bus at each step of a session.
+In the automation editor they're also **device triggers**: choose **Device → Elliptical**,
+then e.g. *Session started* or *Heart-rate zone changed* (optionally only for one zone).
+
+| Event | When | Data, besides `entry_id`, `device_id`, `program` |
+|---|---|---|
+| `elliptical_session_started` | a session starts | `duration` (seconds, or empty without a limit) |
+| `elliptical_session_paused` / `_resumed` | pause and resume | `elapsed` |
+| `elliptical_session_finished` | Stop, or the program's end | `completed`, `session_id`, `active_seconds`, `distance_m`, `kcal`, `hr_avg`, `hr_max`, `zones_s`, `recovery` (a recovery measurement follows) |
+| `elliptical_session_zone_changed` | the heart rate stays in a new zone for 10 seconds | `zone` (0–5), `previous`, `heart_rate` |
+| `elliptical_session_recovery` | the heart-rate recovery is measured or cancelled | `status`, `hrr1`, `hrr2`, `hr_stop`, `grade`, `reason`, … |
+
+Zone changes wait 10 seconds so that a heart rate hovering on a zone boundary doesn't fire
+again and again. They fire only during a session.
+
+Example: a fan on from zone 3, off two minutes after the session.
+
+```yaml
+automation:
+  - alias: Elliptical fan on
+    triggers:
+      - trigger: event
+        event_type: elliptical_session_zone_changed
+    conditions: "{{ trigger.event.data.zone >= 3 }}"
+    actions:
+      - action: fan.turn_on
+        target: { entity_id: fan.office }
+  - alias: Elliptical fan off
+    triggers:
+      - trigger: event
+        event_type: elliptical_session_finished
+    actions:
+      - delay: "00:02:00"
+      - action: fan.turn_off
+        target: { entity_id: fan.office }
+```
 
 ## Calories
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "elliptical_session"
-VERSION = "1.8.0"
+VERSION = "1.9.0"
 
 PLATFORMS = ["sensor", "select", "number", "text", "button"]
 
@@ -24,6 +24,10 @@ CONF_BIRTH_YEAR = "birth_year"
 CONF_SEX = "sex"
 CONF_EFFICIENCY = "efficiency"
 CONF_WEEKLY_GOAL = "weekly_goal"
+
+# Events on Home Assistant's event bus, for automations: f"{DOMAIN}_{kind}"
+EVENT_KINDS = ["started", "paused", "resumed", "finished", "zone_changed", "recovery"]
+ZONE_HOLD_SECONDS = 10  # a new zone must hold this long before zone_changed fires
 CONF_NC_URL = "nc_url"
 CONF_NC_USER = "nc_user"
 CONF_NC_PASSWORD = "nc_password"

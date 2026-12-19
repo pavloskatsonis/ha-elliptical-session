@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.0
+- Events for automations: `elliptical_session_started`, `_paused`, `_resumed`,
+  `_finished`, `_zone_changed` and `_recovery`, with the session's data.
+- Device triggers for each of them in the automation editor; *Heart-rate zone changed* can
+  be limited to one zone.
+- A zone change fires once the heart rate has stayed in the new zone for 10 seconds.
+
 ## 1.8.0
 - Time in each heart-rate zone per session: a coloured bar in History, and minutes per zone
   on the live and past sessions' graphs.

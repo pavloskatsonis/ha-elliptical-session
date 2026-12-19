@@ -48,6 +48,7 @@ from .const import (
     CONF_SEX,
     CONF_EFFICIENCY,
     CONF_WEEKLY_GOAL,
+    ZONE_HOLD_SECONDS,
     CONF_DEVICE_ID,
     CONF_DISCONNECT_MINUTES,
     CONF_HR_ENTITY,
@@ -193,6 +194,8 @@ class SessionController:
         self._rec: dict[str, Any] | None = None  # the measurement in progress
         self._rec_unsub: Callable[[], None] | None = None
         self._last_energy: dict[str, Any] | None = None  # the finished session's estimate
+        self._zone_fired: int | None = None  # last zone announced by zone_changed
+        self._zone_candidate: tuple[int, float] | None = None  # (zone, since)
         self.address: str | None = None
         self._asleep: bool | None = None  # None = unknown (no Bluetooth info)
         self._pedal_since: float | None = None
@@ -264,6 +267,35 @@ class SessionController:
         if self.active:
             return energy_mod.estimate(self.samples, self.profile) if self.samples else None
         return self._last_energy
+
+    # ------------------------------------------------------------ events for automations
+    @property
+    def device_id(self) -> str | None:
+        device = dr.async_get(self.hass).async_get_device(identifiers={(DOMAIN, self.entry.entry_id)})
+        return device.id if device else None
+
+    def _fire(self, kind: str, **data: Any) -> None:
+        """elliptical_session_<kind> on the event bus, e.g. to switch a fan on."""
+        payload = {
+            "entry_id": self.entry.entry_id,
+            "device_id": self.device_id,
+            "program": self.settings.get("program"),
+            **data,
+        }
+        self.hass.bus.async_fire(f"{DOMAIN}_{kind}", payload)
+
+    def _track_zone(self, hr: float | None) -> None:
+        """Fire zone_changed once a new zone has held for ZONE_HOLD_SECONDS."""
+        zone = heart_rate_zone(hr, self.max_hr)
+        if zone is None or zone == self._zone_fired:
+            self._zone_candidate = None
+            return
+        now = time.time()
+        if self._zone_candidate is None or self._zone_candidate[0] != zone:
+            self._zone_candidate = (zone, now)
+        if now - self._zone_candidate[1] >= ZONE_HOLD_SECONDS:
+            previous, self._zone_fired, self._zone_candidate = self._zone_fired, zone, None
+            self._fire("zone_changed", zone=zone, previous=previous, heart_rate=round(hr))
 
     @property
     def weekly_goal(self) -> int:
@@ -648,6 +680,7 @@ class SessionController:
                 self.session["state"] = STATE_RUNNING
                 self._save()
                 self._notify()
+                self._fire("resumed", elapsed=self.elapsed)
                 await self._run_program()
                 return
 
@@ -692,6 +725,7 @@ class SessionController:
             self.session["id"] = str(int(self.session["start_ts"] * 1000))
             self.samples = []
             self._last_energy = None
+            self._zone_fired = self._zone_candidate = None
             if self.settings["program"] in OPEN_ENDED_PROGRAMS:
                 level = _clamp(int(min(self.settings["level_min"], self.settings["level_max"])), 1, MAX_LEVEL)
                 self.session["applied"] = level
@@ -701,6 +735,7 @@ class SessionController:
                     _LOGGER.debug("Elliptical: couldn't set the first level", exc_info=True)
             self._save()
             self._notify()
+            self._fire("started", duration=self.total_seconds or None)
             await self._run_program()
         finally:
             self._busy = False
@@ -782,6 +817,7 @@ class SessionController:
         self.session["state"] = STATE_PAUSED
         self._save()
         self._notify()
+        self._fire("paused", elapsed=self.elapsed)
 
     async def async_stop(self, completed: bool = False) -> None:
         if not self.active:
@@ -799,7 +835,21 @@ class SessionController:
         self._log_session(completed)
         tail = [(s[0], s[2], (s[3] or 0) > 0 or (s[4] or 0) > 0) for s in self.samples[-90:]]
         recover = self.measure_recovery and self.heart_rate is not None
+        elapsed, hr_avg, hr_peak = self.elapsed, self.hr_average, self.hr_peak
         session_id = await self._archive_session(completed, recovery_pending=recover)
+        sm = self.archive.summary(session_id) if session_id else None
+        self._fire(
+            "finished",
+            completed=completed,
+            session_id=session_id,
+            active_seconds=elapsed,
+            distance_m=(sm or {}).get("distance_m"),
+            kcal=(sm or {}).get("energy_kcal") if sm else (self._num("energy") or None),
+            hr_avg=(sm or {}).get("hr_avg") or hr_avg,
+            hr_max=(sm or {}).get("hr_max") or hr_peak,
+            zones_s=(sm or {}).get("zones_s"),
+            recovery=recover and bool(session_id),
+        )
         if recover and session_id:
             self._start_recovery(session_id, tail)
         else:
@@ -829,6 +879,7 @@ class SessionController:
         rate = self._num("step_rate") if "step_rate" in self.ftms else self._num("cadence")
         r = lambda v, n=1: None if v is None else round(v, n)  # noqa: E731
         hr = self.heart_rate
+        self._track_zone(hr)
         self.samples.append(
             [
                 round(time.time(), 1),
@@ -987,6 +1038,7 @@ class SessionController:
             self.archive._save()  # noqa: SLF001
         self.recovery = {k: v for k, v in result.items() if k != "series"}
         self.recovery["phase"] = result["status"]
+        self._fire("recovery", session_id=rec["session_id"], **self.recovery)
         _LOGGER.debug("Elliptical: %s", rec_mod.describe(result))
         data = {"name": "Elliptical", "message": rec_mod.describe(result), "domain": DOMAIN}
         session_eid = self.card_entities().get("session")
