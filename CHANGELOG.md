@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.1
+- Heart-rate recovery: after Stop, the integration measures how fast your heart rate drops
+  in the 2 minutes after the pedals stop (counted from the last pedal stroke), and grades
+  the 1-minute drop. It compares with your usual once there are three earlier results.
+  Pedalling during the 2 minutes, a heart-rate gap or a new session cancels it.
+- Shown on the card during and after, in the History list, on past sessions' graphs, in
+  the logbook and in the CSV export. Exports and the disconnect wait until it's done.
+- New option under **Configure** to switch it off.
+
 ## 1.6.0
 - Card: the cadence and power graphs show the session's average and maximum next to their
   name, and a dashed line at the average. Time spent not pedalling (0) is left out, so a

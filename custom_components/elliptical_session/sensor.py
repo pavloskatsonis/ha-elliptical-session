@@ -26,7 +26,7 @@ class SessionSensor(EllipticalEntity, SensorEntity):
 
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = SESSION_STATES
-    _unrecorded_attributes = frozenset({"levels", "entities", "card_version", "entry_id"})
+    _unrecorded_attributes = frozenset({"levels", "entities", "card_version", "entry_id", "recovery"})
 
     def __init__(self, controller) -> None:
         super().__init__(controller, "session")
@@ -52,6 +52,7 @@ class SessionSensor(EllipticalEntity, SensorEntity):
             "sessions": len(c.archive.sessions),
             "exports": c.export_destinations if c.export_formats else [],
             "export_status": c.export_status,
+            "recovery": c.recovery,
             "entry_id": c.entry.entry_id,
             "card_version": VERSION,
             "entities": c.card_entities(),

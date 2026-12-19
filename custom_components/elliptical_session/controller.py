@@ -21,7 +21,9 @@ from homeassistant.helpers.event import (
     async_track_time_interval,
 )
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
+from . import recovery as rec_mod
 from .archive import MIN_ARCHIVE_SECONDS, SessionArchive, build_csv, build_tcx, file_stem, summarize
 from .nextcloud import NextcloudClient, NextcloudError
 from .const import (
@@ -40,6 +42,7 @@ from .const import (
     DEFAULT_NC_FOLDER,
     CONF_AUTO_CONNECT,
     CONF_AUTO_START,
+    CONF_RECOVERY,
     CONF_DEVICE_ID,
     CONF_DISCONNECT_MINUTES,
     CONF_HR_ENTITY,
@@ -180,6 +183,10 @@ class SessionController:
         self.connecting = False
         self._reconnect_task: asyncio.Task | None = None
         self._band_hr: int | None = None
+        # heart-rate recovery after a session (see recovery.py)
+        self.recovery: dict[str, Any] | None = None  # what the card shows
+        self._rec: dict[str, Any] | None = None  # the measurement in progress
+        self._rec_unsub: Callable[[], None] | None = None
         self.address: str | None = None
         self._asleep: bool | None = None  # None = unknown (no Bluetooth info)
         self._pedal_since: float | None = None
@@ -233,6 +240,10 @@ class SessionController:
     def auto_start(self) -> bool:
         return bool(self.options.get(CONF_AUTO_START, True))
 
+    @property
+    def measure_recovery(self) -> bool:
+        return bool(self.options.get(CONF_RECOVERY, True))
+
     async def async_setup(self) -> None:
         stored = await self._store.async_load() or {}
         self.settings.update({k: v for k, v in (stored.get("settings") or {}).items() if k in DEFAULT_SETTINGS})
@@ -240,6 +251,9 @@ class SessionController:
             self.settings["program"] = DEFAULT_SETTINGS["program"]
         self.session.update(stored.get("session") or {})
         await self.archive.async_load()
+        # a recovery that a restart interrupted: export the session without it
+        if any(s.pop("recovery_pending", None) for s in self.archive.sessions):
+            self.archive._save()  # noqa: SLF001
         if self.active:
             self.samples = await self.archive.async_load_current()
 
@@ -278,6 +292,10 @@ class SessionController:
         self._cancel_disconnect()
         if self._reconnect_task:
             self._reconnect_task.cancel()
+        if self._rec_unsub:  # the session is exported without it at the next start
+            self._rec_unsub()
+            self._rec_unsub = None
+            self._rec = None
         await self._store.async_save(self._data_to_store())
         if self.active and self.samples:
             await self.archive.async_save_current(self.samples)
@@ -561,6 +579,8 @@ class SessionController:
         if self._busy or self.state == STATE_RUNNING:
             return
         self._busy = True
+        if self._rec:
+            self._finish_recovery({"status": "cancelled", "reason": "new_session"})
         try:
             if self.state == STATE_PAUSED:
                 await self._press("start")
@@ -716,8 +736,13 @@ class SessionController:
         self._save()
         self._notify()
         self._log_session(completed)
-        self._schedule_disconnect()
-        await self._archive_session(completed)
+        tail = [(s[0], s[2], (s[3] or 0) > 0 or (s[4] or 0) > 0) for s in self.samples[-90:]]
+        recover = self.measure_recovery and self.heart_rate is not None
+        session_id = await self._archive_session(completed, recovery_pending=recover)
+        if recover and session_id:
+            self._start_recovery(session_id, tail)
+        else:
+            self._schedule_disconnect()
 
     def _log_session(self, completed: bool) -> None:
         s = self.elapsed
@@ -762,11 +787,11 @@ class SessionController:
         if self.active and self.samples:
             await self.archive.async_save_current(self.samples)
 
-    async def _archive_session(self, completed: bool) -> None:
+    async def _archive_session(self, completed: bool, recovery_pending: bool = False) -> str | None:
         samples, self.samples = self.samples, []
         await self.archive.async_clear_current()
         if self.elapsed < MIN_ARCHIVE_SECONDS or not samples:
-            return
+            return None
         meta = {
             "id": self.session.get("id") or str(int(self.session["start_ts"] or time.time())),
             "start": self.session["start_ts"],
@@ -777,9 +802,129 @@ class SessionController:
             "max_hr_setting": self.max_hr,
         }
         summary = summarize(samples, meta)
+        if recovery_pending:
+            summary["recovery_pending"] = True  # exported once the recovery is in
         await self.archive.async_add(summary, samples, self.export_destinations if self.export_formats else [])
         self._notify()
+        if not recovery_pending:
+            self._kick_exports()
+        return summary["id"]
+
+    # ------------------------------------------------------------ heart-rate recovery
+    def _pedalling(self) -> bool:
+        """Pedals moving right now (fresh, non-zero cadence or power)."""
+        if not self.connected:
+            return False
+        now = dt_util.utcnow()
+        for key in ("cadence", "step_rate", "power"):
+            st = self._state(key)
+            if st is None:
+                continue
+            try:
+                value = float(st.state)
+            except (TypeError, ValueError):
+                continue
+            # a console that stops sending keeps showing its last value
+            reported = getattr(st, "last_reported", None) or st.last_updated
+            if value > 0 and (now - reported).total_seconds() < 5:
+                return True
+        return False
+
+    def _start_recovery(self, session_id: str, tail: list[tuple[float, Any, bool]]) -> None:
+        """Measure how fast the heart rate drops, from the moment the pedals stop."""
+        now = time.time()
+        rec = {"session_id": session_id, "hr": [(t, hr) for t, hr, _m in tail if hr], "stop": None,
+               "started": now, "moving_since": None, "last_hr": now}
+        if not self._pedalling():
+            # Already stopped before Stop was pressed: count from the last pedal stroke,
+            # if that was just now (after a long pause there is nothing left to measure).
+            moving = [t for t, _hr, m in tail if m]
+            last = moving[-1] + 1 if moving else now
+            rec["stop"] = last if now - last <= rec_mod.PEAK_BEFORE else now
+        self._rec = rec
+        self._rec_unsub = async_track_time_interval(self.hass, self._recovery_tick, timedelta(seconds=1))
+        self._recovery_tick()
+
+    def _publish_recovery(self) -> None:
+        rec = self._rec
+        if rec is None:
+            return
+        if rec["stop"] is None:
+            self.recovery = {"phase": "waiting", "until": rec["started"] + rec_mod.STOP_WAIT_SECONDS}
+        else:
+            self.recovery = {"phase": "measuring", "since": rec["stop"], "until": rec["stop"] + rec_mod.RECOVERY_SECONDS}
+
+    @callback
+    def _recovery_tick(self, _now=None) -> None:
+        rec = self._rec
+        if rec is None:
+            return
+        now = time.time()
+        hr = self.heart_rate
+        if hr:
+            rec["hr"].append((now, hr))
+            rec["last_hr"] = now
+        elif now - rec["last_hr"] > rec_mod.MAX_GAP_SECONDS:
+            self._finish_recovery({"status": "cancelled", "reason": "no_heart_rate"})
+            return
+        moving = self._pedalling()
+        if rec["stop"] is None:
+            if not moving:
+                rec["stop"] = now
+                _LOGGER.debug("Elliptical: pedals stopped, measuring heart-rate recovery")
+            elif now - rec["started"] > rec_mod.STOP_WAIT_SECONDS:
+                self._finish_recovery({"status": "cancelled", "reason": "kept_pedalling"})
+                return
+        else:
+            if moving:
+                rec["moving_since"] = rec["moving_since"] or now
+                if now - rec["moving_since"] >= rec_mod.RESUME_SECONDS:
+                    self._finish_recovery({"status": "cancelled", "reason": "pedalled"})
+                    return
+            else:
+                rec["moving_since"] = None
+            if now - rec["stop"] >= rec_mod.RECOVERY_SECONDS:
+                stop = rec["stop"]
+                before = [(t - stop, v) for t, v in rec["hr"] if t <= stop]
+                after = [(t - stop, v) for t, v in rec["hr"] if t > stop]
+                previous = [
+                    s["recovery"]["hrr1"]
+                    for s in self.archive.sessions
+                    if s.get("recovery", {}).get("grade") and s["id"] != rec["session_id"]
+                ]
+                result = rec_mod.evaluate(before, after, self.max_hr, previous)
+                result["stop_ts"] = round(stop, 1)
+                self._finish_recovery(result)
+                return
+        previous_phase = (self.recovery or {}).get("phase")
+        self._publish_recovery()
+        if self.recovery["phase"] != previous_phase:
+            self._notify()
+
+    def _finish_recovery(self, result: dict[str, Any]) -> None:
+        rec, self._rec = self._rec, None
+        if self._rec_unsub:
+            self._rec_unsub()
+            self._rec_unsub = None
+        if rec is None:
+            return
+        summary = self.archive.summary(rec["session_id"])
+        if summary is not None:
+            summary["recovery"] = result
+            summary.pop("recovery_pending", None)
+            self.archive._save()  # noqa: SLF001
+        self.recovery = {k: v for k, v in result.items() if k != "series"}
+        self.recovery["phase"] = result["status"]
+        _LOGGER.debug("Elliptical: %s", rec_mod.describe(result))
+        data = {"name": "Elliptical", "message": rec_mod.describe(result), "domain": DOMAIN}
+        session_eid = self.card_entities().get("session")
+        if session_eid:
+            data["entity_id"] = session_eid
+        self.hass.bus.async_fire("logbook_entry", data)
+        self._notify()
         self._kick_exports()
+        if not self.active:
+            self._schedule_disconnect()
 
     # ------------------------------------------------------------ exports
     @property
@@ -848,6 +993,8 @@ class SessionController:
                     summary = self.archive.summary(sid)
                     if summary is None:
                         self.archive.mark_exported(sid, dest)
+                        continue
+                    if summary.get("recovery_pending"):
                         continue
                     files = self._export_files(summary, await self.archive.async_samples(sid))
                     try:
@@ -985,6 +1132,8 @@ class SessionController:
             return
         end = self.session.get("end_ts")
         if self.state == STATE_FINISHED and end and time.time() - end < PEDAL_START_COOLDOWN:
+            return
+        if self._rec:  # measuring the recovery: pedalling cancels it, it doesn't start a session
             return
         moving = any((self._num(k) or 0) > 0 for k in ("cadence", "step_rate", "power", "speed"))
         if not moving:

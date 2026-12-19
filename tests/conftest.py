@@ -227,7 +227,9 @@ async def setup(hass: HomeAssistant, ftms, ble, entry_options, monkeypatch):
         title="My elliptical",
         unique_id=ftms.device_id,
         data={CONF_DEVICE_ID: ftms.device_id},
-        options={CONF_HR_ENTITY: ftms.hr_entity, CONF_MAX_HR: 185, CONF_DISCONNECT_MINUTES: 5, **entry_options},
+        # recovery off unless a test asks for it: it holds exports back for two minutes
+        options={CONF_HR_ENTITY: ftms.hr_entity, CONF_MAX_HR: 185, CONF_DISCONNECT_MINUTES: 5,
+                 "recovery": False, **entry_options},
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)

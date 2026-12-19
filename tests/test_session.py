@@ -31,7 +31,7 @@ async def test_config_flow(hass: HomeAssistant, ftms) -> None:
     assert result["title"] == "My elliptical"
     assert result["options"] == {
         "hr_entity": ftms.hr_entity, "max_hr": 190, "disconnect_minutes": 3,
-        "auto_connect": True, "auto_start": True,
+        "auto_connect": True, "auto_start": True, "recovery": True,
     }
     # Same elliptical twice is refused
     again = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})

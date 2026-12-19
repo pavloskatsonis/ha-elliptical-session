@@ -32,6 +32,7 @@ from .const import (
     DEFAULT_NC_FOLDER,
     CONF_AUTO_CONNECT,
     CONF_AUTO_START,
+    CONF_RECOVERY,
     CONF_DEVICE_ID,
     CONF_DISCONNECT_MINUTES,
     CONF_HR_ENTITY,
@@ -89,6 +90,7 @@ def _settings_schema(defaults: dict[str, Any], bands: list[dict[str, str]] | Non
         ),
         vol.Required(CONF_AUTO_CONNECT, default=defaults.get(CONF_AUTO_CONNECT, True)): selector.BooleanSelector(),
         vol.Required(CONF_AUTO_START, default=defaults.get(CONF_AUTO_START, True)): selector.BooleanSelector(),
+        vol.Required(CONF_RECOVERY, default=defaults.get(CONF_RECOVERY, True)): selector.BooleanSelector(),
     }
 
 

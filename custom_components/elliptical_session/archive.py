@@ -143,6 +143,13 @@ def build_csv(summary: dict[str, Any], samples: list[list]) -> str:
     for s in samples:
         t = dt_util.as_local(datetime.fromtimestamp(s[0], timezone.utc)).strftime("%Y-%m-%d %H:%M:%S")
         wr.writerow([t, *["" if v is None else v for v in s[1:]], program])
+    rec = summary.get("recovery") or {}
+    if rec.get("series") and rec.get("stop_ts"):
+        # heart rate for the 2 minutes after the pedals stopped, one row per reading
+        blank = [""] * (len(SAMPLE_FIELDS) - 3)
+        for sec, hr in rec["series"]:
+            t = dt_util.as_local(datetime.fromtimestamp(rec["stop_ts"] + sec, timezone.utc)).strftime("%Y-%m-%d %H:%M:%S")
+            wr.writerow([t, "", hr, *blank, "recovery"])
     return out.getvalue()
 
 

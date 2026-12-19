@@ -41,6 +41,9 @@ connected, so the whole session runs from Home Assistant:
   waits for you to wake it.
 - **Reconnects by itself:** if the connection drops during a session, it reconnects and
   restores the level. The session keeps going.
+- **Heart-rate recovery:** after Stop, it measures how fast your heart rate drops in the
+  2 minutes after the pedals stop, and rates it. See
+  [Heart-rate recovery](#heart-rate-recovery).
 - **Session history:** every session is recorded second by second and kept permanently. The
   card lists them, and tapping one shows its graphs.
 - **Exports (optional):** after each session, TCX and/or CSV files go to a local folder
@@ -193,6 +196,36 @@ esp32_ble_tracker:
 
 On a proxy with Wi-Fi, keep the window at 600 ms or below (ESPHome warns otherwise); Wi-Fi
 shares the radio. On Ethernet, `interval: 1100ms` and `window: 1100ms` listens all the time.
+
+## Heart-rate recovery
+
+How fast the heart rate drops after exercise is a well-studied fitness marker. After
+**Stop**, the card shows **Recovery · stop pedalling and stand still**. Get off (or stop
+pedalling where you are) and stay still. The 2 minutes are counted from the moment the
+pedals stop, not from Stop. If you stopped pedalling a few seconds before pressing Stop,
+it counts from the last pedal stroke.
+
+- **The result:** the drop after 1 minute (HRR1) and after 2 minutes (HRR2), from the
+  highest heart rate around the stop. A wrist band lags a few seconds, so it looks up to
+  10 seconds past the stop for the peak. Readings around 60 s and 114–120 s are averaged.
+- **The grade** uses HRR1: 12 bpm or less **slow**, 13–20 **fair**, 21–30 **good**, more
+  **excellent**. Only the 12 bpm line comes from research (hospital treadmill tests,
+  Cole et al. 1999); the others are a rough guide. After three graded recoveries, the card
+  also compares with your usual (the median of your last 10), which says more.
+- **No grade** when the heart rate at the stop was below 75 % of your maximum: there was
+  too little effort to recover from. The numbers are still kept.
+- **Not measured** when you keep pedalling for more than a minute after Stop, pedal again
+  during the 2 minutes, or the heart rate drops out for over 10 seconds. Pressing Start also
+  ends it.
+
+Posture changes the result: lying down gives the fastest drop, standing the slowest, and
+moving slowly keeps the heart rate up. Do it the same way every time: standing still on
+the elliptical, or sitting next to it. This is a fitness indicator, not a medical test.
+
+The result appears in the History list (↓ and the 1-minute drop), on the past session's
+graphs, in the logbook, and in the CSV export as rows marked `recovery`. Exports wait until
+the recovery is done, and the elliptical stays connected until then. It needs heart rate
+from a band or sensor, and can be switched off under **Configure**.
 
 ## How waking and pedal-start work
 

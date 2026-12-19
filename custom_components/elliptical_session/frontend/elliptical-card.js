@@ -8,7 +8,7 @@
  *   graph: true                         # optional, session graphs
  */
 
-const CARD_VERSION = "2.5.0";
+const CARD_VERSION = "2.6.0";
 const DOMAIN = "elliptical_session";
 const MAX_LEVEL = 32;
 
@@ -134,6 +134,7 @@ class EllipticalCard extends HTMLElement {
 
   disconnectedCallback() {
     this._stopStream();
+    this._recTimer = clearInterval(this._recTimer);
   }
 
   // ---------- session history (graphs) ----------
@@ -220,7 +221,7 @@ class EllipticalCard extends HTMLElement {
   _syncHistory() {
     const a = this._attrs();
     const count = Number(a.sessions) || 0;
-    const key = `${count}|${this._histLimit || 10}|${a.nextcloud}`;
+    const key = `${count}|${this._histLimit || 10}|${a.nextcloud}|${(a.recovery || {}).phase}`;
     if (!this._hass || !this._entryId || key === this._histKey) return;
     this._histKey = key;
     if (!count) {
@@ -257,7 +258,11 @@ class EllipticalCard extends HTMLElement {
         win: { start: sm.start * 1000, end: (sm.end || last) * 1000 },
         hrBand: false,
         closable: true,
-        label: `${this._fmtDay(sm.start)} · ${sm.program}`,
+        label: `${this._fmtDay(sm.start)} · ${sm.program}${
+          sm.recovery && sm.recovery.status === "done"
+            ? ` · recovery −${sm.recovery.hrr1} / −${sm.recovery.hrr2} bpm${sm.recovery.grade ? ` (${sm.recovery.grade})` : ""}`
+            : ""
+        }`,
       };
       this._hoverF = null;
       this._render();
@@ -294,7 +299,8 @@ class EllipticalCard extends HTMLElement {
         const km = s.distance_m != null ? `${(s.distance_m / 1000).toFixed(2)} km` : "";
         const kcal = s.energy_kcal != null ? `${s.energy_kcal} kcal` : "";
         const hr = s.hr_avg ? `♥ ${s.hr_avg}` : "";
-        const meta = [fmtTime(s.active_seconds), km, kcal, hr].filter(Boolean).join(" · ");
+        const rc = s.recovery && s.recovery.status === "done" ? `<span title="heart-rate recovery, 1 min">↓${s.recovery.hrr1}</span>` : "";
+        const meta = [fmtTime(s.active_seconds), km, kcal, hr, rc].filter(Boolean).join(" · ");
         const sel = this._histView && this._histView.id === s.id ? "sel" : "";
         const missing = dests.filter((d) => !(s.exported && s.exported[d]));
         const wait = missing.length
@@ -812,6 +818,47 @@ class EllipticalCard extends HTMLElement {
       </div>`;
   }
 
+  _recoveryLive(m) {
+    const r = this._attrs().recovery;
+    return !!r && (r.phase === "waiting" || r.phase === "measuring") && m.state === "finished";
+  }
+
+  // Heart-rate recovery after a session (the integration measures it; see recovery.py)
+  _recovery(m) {
+    const r = this._attrs().recovery;
+    const live = this._recoveryLive(m);
+    if (live && !this._recTimer) this._recTimer = setInterval(() => this._render(), 1000);
+    if (!live && this._recTimer) this._recTimer = clearInterval(this._recTimer);
+    if (!r || m.state !== "finished") return "";
+    const { hr, has, zc } = this._hrInfo();
+    const hrNow = has ? `<span class="rhr" style="color:${zc}">${Math.round(hr)}<small> bpm</small></span>` : "";
+    // the browser's clock may differ a little from Home Assistant's
+    const left = Math.min(120, Math.max(0, Math.ceil(Number(r.until || 0) - Date.now() / 1000)));
+    if (r.phase === "waiting")
+      return `<div class="rec"><ha-icon icon="mdi:heart-pulse"></ha-icon>
+        <span class="rt"><b>Recovery</b> · stop pedalling and stand still. The 2 minutes start when the pedals stop.</span>${hrNow}</div>`;
+    if (r.phase === "measuring")
+      return `<div class="rec"><ha-icon icon="mdi:heart-pulse"></ha-icon>
+        <span class="rt"><b>Recovery</b> · stand still · ${fmtTime(left)} left</span>${hrNow}</div>`;
+    if (r.phase === "done") {
+      const GR = { excellent: "#43a047", good: "#7cb342", fair: "#f9a825", slow: "#e53935" };
+      const grade = r.grade
+        ? `<span class="rgrade" style="background:${GR[r.grade] || "gray"}">${r.grade}</span>`
+        : `<span class="rnote">not graded: the session didn't end with enough effort</span>`;
+      const usual = r.vs_usual != null ? `<span class="rnote">${r.vs_usual >= 0 ? "+" : ""}${r.vs_usual} vs your usual ${r.usual}</span>` : "";
+      return `<div class="rec done"><ha-icon icon="mdi:heart-pulse"></ha-icon>
+        <span class="rt"><b>Recovery</b> · −${r.hrr1} bpm in 1 min · −${r.hrr2} in 2 min <span class="rnote">(from ${r.hr_stop})</span></span>${grade}${usual}</div>`;
+    }
+    const WHY = {
+      kept_pedalling: "you kept pedalling",
+      pedalled: "you pedalled during the 2 minutes",
+      no_heart_rate: "the heart rate dropped out",
+      new_session: "a new session started",
+    };
+    return `<div class="rec off"><ha-icon icon="mdi:heart-off"></ha-icon>
+      <span class="rt">Recovery not measured: ${WHY[r.reason] || "cancelled"}</span></div>`;
+  }
+
   _metric(label, value, unit) {
     return `<div class="metric"><div class="mv">${value}<small>${unit || ""}</small></div><div class="ml">${label}</div></div>`;
   }
@@ -924,7 +971,7 @@ class EllipticalCard extends HTMLElement {
 
         ${
           m.connected
-            ? !m.active && m.autoStart
+            ? !m.active && m.autoStart && !this._recoveryLive(m)
               ? `<div class="info"><ha-icon icon="mdi:bluetooth-connect"></ha-icon>
                   <span>Connected · start pedalling to begin ${m.program}</span></div>`
               : ""
@@ -962,6 +1009,7 @@ class EllipticalCard extends HTMLElement {
           </div>
         </div>
 
+        ${this._recovery(m)}
         ${this._chart(m)}
         <div class="next">${this._nextInfo(m)}</div>
         ${m.program === HR_PROGRAM ? "" : this._hr(m, false)}
@@ -1096,6 +1144,15 @@ class EllipticalCard extends HTMLElement {
       .mini { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--divider-color); background: none; }
       .mini.wide { width: auto; padding: 0 12px; }
       .hr { margin: 10px 0 0; }
+      .rec { display:flex; align-items:center; gap: 8px; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; border-radius: 10px;
+             background: var(--secondary-background-color); font-size: .9em; }
+      .rec ha-icon { --mdc-icon-size: 20px; color: #e53935; flex: none; }
+      .rec .rt { flex: 1 1 180px; min-width: 0; }
+      .rec.off ha-icon { color: var(--secondary-text-color); }
+      .rec .rhr { margin-left: auto; font-size: 1.4em; font-weight: 600; font-variant-numeric: tabular-nums; }
+      .rec .rhr small { font-size: .55em; font-weight: 400; color: var(--secondary-text-color); }
+      .rgrade { padding: 1px 8px; border-radius: 10px; color: #fff; font-weight: 600; text-transform: capitalize; }
+      .rnote { color: var(--secondary-text-color); }
       .hrline { display:flex; align-items:center; gap: 10px; }
       .hrline .zones { flex: 1; }
       .hrline .hrstats { margin-left: 0; white-space: nowrap; font-size: .8em; }

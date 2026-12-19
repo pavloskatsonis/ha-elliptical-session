@@ -11,7 +11,8 @@
           "max_hr": "Maximum heart rate",
           "disconnect_minutes": "Disconnect after a session (minutes)",
           "auto_connect": "Connect when the console wakes up",
-          "auto_start": "Start a session when you begin pedalling"
+          "auto_start": "Start a session when you begin pedalling",
+          "recovery": "Measure heart-rate recovery after a session"
         },
         "data_description": {
           "band_address": "Optional. A Mi Band or Amazfit band that broadcasts heart rate: pick it from the list or type its Bluetooth address. Home Assistant reads it from every Bluetooth adapter and proxy. Takes priority over the heart-rate sensor.",
@@ -19,7 +20,8 @@
           "max_hr": "Zones: 0 below 50 %, 1 50–60 %, 2 60–70 %, 3 70–80 %, 4 80–90 %, 5 90 % and above.",
           "disconnect_minutes": "Home Assistant connects to the elliptical on Start and lets go this long after the session ends.",
           "auto_connect": "Home Assistant connects as soon as the console starts advertising (press a key or pedal), so Start is instant.",
-          "auto_start": "Once connected, a few seconds of pedalling starts a session with the selected program."
+          "auto_start": "Once connected, a few seconds of pedalling starts a session with the selected program.",
+          "recovery": "After Stop, keeps reading the heart rate for 2 minutes from the moment the pedals stop, and rates how fast it drops. Stand still (or sit) the same way each time."
         }
       }
     },
@@ -40,14 +42,16 @@
           "max_hr": "Maximum heart rate",
           "disconnect_minutes": "Disconnect after a session (minutes)",
           "auto_connect": "Connect when the console wakes up",
-          "auto_start": "Start a session when you begin pedalling"
+          "auto_start": "Start a session when you begin pedalling",
+          "recovery": "Measure heart-rate recovery after a session"
         },
         "data_description": {
           "band_address": "Optional. A Mi Band or Amazfit band that broadcasts heart rate: pick it from the list or type its Bluetooth address. Home Assistant reads it from every Bluetooth adapter and proxy. Takes priority over the heart-rate sensor.",
           "hr_entity": "Optional, any heart-rate sensor in Home Assistant. Without a band or sensor, the console's heart rate is used if it reports one.",
           "max_hr": "Zones: 0 below 50 %, 1 50–60 %, 2 60–70 %, 3 70–80 %, 4 80–90 %, 5 90 % and above.",
           "auto_connect": "Home Assistant connects as soon as the console starts advertising (press a key or pedal), so Start is instant.",
-          "auto_start": "Once connected, a few seconds of pedalling starts a session with the selected program."
+          "auto_start": "Once connected, a few seconds of pedalling starts a session with the selected program.",
+          "recovery": "After Stop, keeps reading the heart rate for 2 minutes from the moment the pedals stop, and rates how fast it drops. Stand still (or sit) the same way each time."
         },
         "sections": {
           "export": {
