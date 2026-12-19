@@ -8,7 +8,7 @@
  *   graph: true                         # optional, session graphs
  */
 
-const CARD_VERSION = "2.7.0";
+const CARD_VERSION = "2.8.0";
 const DOMAIN = "elliptical_session";
 const MAX_LEVEL = 32;
 
@@ -230,6 +230,13 @@ class EllipticalCard extends HTMLElement {
       return;
     }
     this._hass
+      .callWS({ type: `${DOMAIN}/stats`, entry_id: this._entryId, weeks: 12 })
+      .then((r) => {
+        this._stats = r;
+        this._scheduleRender();
+      })
+      .catch((e) => console.warn("elliptical-card: stats", e));
+    this._hass
       .callWS({ type: `${DOMAIN}/sessions`, entry_id: this._entryId, limit: this._histLimit || 10 })
       .then((r) => {
         this._history = r.sessions || [];
@@ -263,6 +270,8 @@ class EllipticalCard extends HTMLElement {
           const b = this._kcalBreakdown(sm.energy_work_kcal, sm.energy_hr_kcal, sm.energy_console_kcal);
           return b && sm.energy_kcal != null ? `${sm.energy_kcal} kcal · ${b}` : "";
         })(),
+        zones: sm.zones_s || null,
+        ef: sm.ef || null,
         label: `${this._fmtDay(sm.start)} · ${sm.program}${
           sm.recovery && sm.recovery.status === "done"
             ? ` · recovery −${sm.recovery.hrr1} / −${sm.recovery.hrr2} bpm${sm.recovery.grade ? ` (${sm.recovery.grade})` : ""}`
@@ -315,6 +324,7 @@ class EllipticalCard extends HTMLElement {
             <span class="hd">${this._fmtDay(s.start)}</span>
             <span class="hp">${s.program}${wait}</span>
             <span class="hm">${meta}</span>
+            ${s.zones_s ? `<span class="hz">${this._zoneStack(s.zones_s)}</span>` : ""}
           </button>`;
       })
       .join("");
@@ -464,6 +474,9 @@ class EllipticalCard extends HTMLElement {
         return this._editCustom(ev, el, m);
       case "history":
         return this._openSession(el.dataset.id);
+      case "trends":
+        this._showTrends = !this._showTrends;
+        return this._render();
       case "history-close":
         this._histView = null;
         this._hoverF = null;
@@ -659,6 +672,13 @@ class EllipticalCard extends HTMLElement {
       win: this._win,
       hrBand: m.program === HR_PROGRAM,
       label: `Session · ${m.state === "finished" ? "last session" : "live"}`,
+      zones: (() => {
+        const st = this._st("heart");
+        const z = st && st.attributes && st.attributes.zone_seconds;
+        if (z) return z;
+        const last = (this._history || [])[0];
+        return m.state === "finished" && last ? last.zones_s || null : null;
+      })(),
       sub: (() => {
         const st = this._st("calories");
         if (!st || !this._ok("calories")) return "";
@@ -826,6 +846,13 @@ class EllipticalCard extends HTMLElement {
           view.closable ? ` · <a class="lnk" data-action="history-close">back to ${this._series ? "current" : "list"}</a>` : ""
         }</div>
         ${view.sub ? `<div class="gsub">🔥 ${view.sub}</div>` : ""}
+        ${
+          view.zones
+            ? `<div class="gzones">${this._zoneStack(view.zones, true)}${
+                view.ef ? `<span class="gsub" title="average power ÷ average heart rate">${view.ef.toFixed(2)} W/bpm</span>` : ""
+              }</div>`
+            : ""
+        }
         ${body}
         <div class="gt"><span>0:00</span><span>${mid}</span><span>${fmtClock(span)}</span></div>
       </div>`;
@@ -870,6 +897,109 @@ class EllipticalCard extends HTMLElement {
     };
     return `<div class="rec off"><ha-icon icon="mdi:heart-off"></ha-icon>
       <span class="rt">Recovery not measured: ${WHY[r.reason] || "cancelled"}</span></div>`;
+  }
+
+  // Stacked bar of time per zone; with labels, the zones of a minute or more
+  _zoneStack(secs, labels = false) {
+    const total = secs.reduce((a, b) => a + b, 0);
+    if (!total) return "";
+    const segs = secs
+      .map((v, i) => (v > 0 ? `<i style="flex:${v};background:${ZONES[i].color}" title="Z${i} ${Math.round(v / 60)} min"></i>` : ""))
+      .join("");
+    const txt = labels
+      ? secs
+          .map((v, i) => (v >= 60 ? `<span><b style="color:${ZONES[i].color}">Z${i}</b> ${Math.round(v / 60)}′</span>` : ""))
+          .filter(Boolean)
+          .join(" ")
+      : "";
+    return `<span class="zstack">${segs}</span>${txt ? `<span class="ztxt">${txt}</span>` : ""}`;
+  }
+
+  // This week's totals against the goal, the max-HR hint, and the trends panel
+  _weekPanel() {
+    const st = this._stats;
+    if (!st || !Array.isArray(st.weeks) || !st.weeks.length) return "";
+    const w = st.weeks[st.weeks.length - 1];
+    const goal = Number(st.goal) || 0;
+    const pct = goal ? Math.min(100, (w.activity / goal) * 100) : 0;
+    const zones = w.zones_min.map((m) => m * 60);
+    const hint = st.max_hr_hint
+      ? `<div class="warn small"><ha-icon icon="mdi:heart-flash"></ha-icon><span>Your heart rate reached
+          ${st.max_hr_hint.highest} bpm in ${st.max_hr_hint.sessions} of your last ${st.max_hr_hint.of} sessions,
+          above your maximum of ${st.max_hr_hint.setting}. The zones depend on it: raise it under Configure.</span></div>`
+      : "";
+    return `
+      <div class="week">
+        <div class="gtitle">This week · ${w.sessions} session${w.sessions === 1 ? "" : "s"} · ${w.minutes} min · ${w.kcal} kcal ·
+          <a class="lnk" data-action="trends">${this._showTrends ? "hide trends" : "trends"}</a></div>
+        ${
+          goal
+            ? `<div class="goal"><span class="gbar"><i style="width:${pct}%"></i></span>
+                <span class="gtxt"><b>${w.activity}</b> / ${goal} activity min</span></div>`
+            : ""
+        }
+        ${w.zones_min.some((z) => z > 0) ? `<div class="gzones">${this._zoneStack(zones, true)}</div>` : ""}
+        ${hint}
+        ${this._showTrends ? this._trends(st) : ""}
+      </div>`;
+  }
+
+  _trends(st) {
+    const weeks = st.weeks;
+    const n = weeks.length;
+    const W = 300;
+    const H = 44;
+    const xw = W / n;
+    const fmtWeek = (ts) => new Date(ts * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    const chart = (title, key, unit, { bars = false, goal = null, digits = 0, better = "up" } = {}) => {
+      const vals = weeks.map((w) => (w[key] == null ? null : Number(w[key])));
+      const known = vals.filter((v) => v != null);
+      if (!known.length) return "";
+      const hi = Math.max(...known, goal || 0) * 1.1 || 1;
+      const lo = bars ? 0 : Math.min(...known) * 0.9;
+      const y = (v) => H - 2 - ((v - lo) / (hi - lo || 1)) * (H - 4);
+      let body = "";
+      if (bars) {
+        body = vals
+          .map((v, i) => (v ? `<rect x="${i * xw + 2}" width="${xw - 4}" y="${y(v)}" height="${H - y(v)}" rx="2" class="tbar"/>` : ""))
+          .join("");
+        if (goal) body += `<line class="tgoal" x1="0" x2="${W}" y1="${y(goal)}" y2="${y(goal)}"/>`;
+      } else {
+        const pts = vals.map((v, i) => (v == null ? null : [i * xw + xw / 2, y(v)])).filter(Boolean);
+        body =
+          `<polyline class="tline" points="${pts.map((p) => p.join(",")).join(" ")}"/>` +
+          pts.map((p) => `<line x1="${p[0]}" x2="${p[0]}" y1="${p[1]}" y2="${p[1]}" class="tdot"/>`).join("");
+      }
+      // Totals: this week is still running, so show the weekly average of the earlier weeks.
+      // Averages (efficiency, recovery): the latest vs the earlier weeks with data.
+      const last = known[known.length - 1];
+      const prev = known.slice(0, -1);
+      let delta = "";
+      if (bars) {
+        const full = vals.slice(0, -1).map((v) => v || 0);
+        if (full.length) delta = `<span class="gr0">avg ${Math.round(full.reduce((x, v) => x + v, 0) / full.length)} per week</span>`;
+      } else if (prev.length) {
+        const avg = prev.reduce((a, b) => a + b, 0) / prev.length;
+        const d = last - avg;
+        const good = better === "up" ? d > 0 : d < 0;
+        if (Math.abs(d) >= (digits ? 0.01 : 1))
+          delta = `<span class="${good ? "up" : "down"}">${d > 0 ? "▲" : "▼"} ${Math.abs(d).toFixed(digits)} vs earlier weeks</span>`;
+      }
+      return `<div class="trend">
+          <div class="gh"><span class="gl">${title}${bars ? " · this week" : ""}</span><span class="gv">${(bars ? vals[n - 1] || 0 : last).toFixed(digits)} <small>${unit}</small></span>${delta}</div>
+          <svg class="gs" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="height:${H}px">${body}</svg>
+        </div>`;
+    };
+    return `
+      <div class="trends">
+        ${chart("Activity minutes", "activity", "min", { bars: true, goal: Number(st.goal) || null })}
+        ${chart("Efficiency", "ef", "W/bpm", { digits: 2 })}
+        ${chart("Recovery, 1 min", "hrr1", "bpm", { digits: 0 })}
+        ${chart("Calories", "kcal", "kcal", { bars: true })}
+        <div class="gt"><span>${fmtWeek(weeks[0].start)}</span><span>weekly · last ${n} weeks</span><span>this week</span></div>
+        <div class="note">Efficiency is average power ÷ average heart rate: rising means more power for the same
+          heart rate. Activity minutes count zones 2–3 once and zones 4–5 twice.</div>
+      </div>`;
   }
 
   // "work 300 · heart rate 324 · console 210" (the two estimates, and the console's own)
@@ -1054,7 +1184,7 @@ class EllipticalCard extends HTMLElement {
         </div>
         ${(() => {
           const view = this._histView || this._liveView(m);
-          const side = this._graph(m, view) + this._historyList();
+          const side = this._graph(m, view) + this._weekPanel() + this._historyList();
           return side.trim() ? `<div class="side">${side}</div>` : "";
         })()}
         </div>
@@ -1072,6 +1202,28 @@ class EllipticalCard extends HTMLElement {
       }
       .graphs { touch-action: pan-y; }
       .gtitle { font-size: .85em; color: var(--secondary-text-color); margin-bottom: 4px; }
+      .zstack { display:flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 1px; flex: 1; min-width: 60px; }
+      .zstack i { display:block; height: 100%; }
+      .ztxt { display:flex; gap: 8px; font-size: .8em; color: var(--secondary-text-color); white-space: nowrap; font-variant-numeric: tabular-nums; }
+      .gzones { display:flex; align-items:center; gap: 10px; margin: 2px 0 8px; flex-wrap: wrap; }
+      .hz { grid-column: 1 / span 2; display:flex; margin-top: 4px; }
+      .hz .zstack { height: 4px; }
+      .week { margin: 14px 0 4px; }
+      .goal { display:flex; align-items:center; gap: 10px; margin: 4px 0 6px; }
+      .gbar { flex: 1; height: 10px; border-radius: 5px; background: var(--secondary-background-color); overflow: hidden; }
+      .gbar i { display:block; height: 100%; background: #66bb6a; border-radius: 5px; }
+      .gtxt { font-size: .85em; color: var(--secondary-text-color); white-space: nowrap; }
+      .gtxt b { color: var(--primary-text-color); }
+      .warn.small { font-size: .85em; margin: 6px 0; }
+      .trends { margin-top: 8px; }
+      .trend { margin-bottom: 8px; }
+      .trend .up { color: #43a047; font-size: .85em; }
+      .trend .gr0 { color: var(--secondary-text-color); font-size: .85em; }
+      .trend .down { color: #e53935; font-size: .85em; }
+      .tbar { fill: var(--primary-color); opacity: .55; }
+      .tgoal { stroke: #66bb6a; stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+      .tline { fill: none; stroke: var(--primary-color); stroke-width: 2; vector-effect: non-scaling-stroke; }
+      .tdot { stroke: var(--primary-color); stroke-width: 6; stroke-linecap: round; vector-effect: non-scaling-stroke; }
       .gsub { font-size: .8em; color: var(--secondary-text-color); margin: -2px 0 6px; font-variant-numeric: tabular-nums; }
       .gp { margin-bottom: 8px; }
       .gh { display:flex; align-items:baseline; gap: 8px; font-size: .85em; }

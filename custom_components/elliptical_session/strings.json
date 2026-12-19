@@ -16,7 +16,8 @@
           "weight": "Weight",
           "birth_year": "Year of birth",
           "sex": "Sex",
-          "efficiency": "Efficiency"
+          "efficiency": "Efficiency",
+          "weekly_goal": "Weekly goal"
         },
         "data_description": {
           "band_address": "Optional. A Mi Band or Amazfit band that broadcasts heart rate: pick it from the list or type its Bluetooth address. Home Assistant reads it from every Bluetooth adapter and proxy. Takes priority over the heart-rate sensor.",
@@ -29,7 +30,8 @@
           "weight": "For the calorie estimate from heart rate.",
           "birth_year": "For the calorie estimate from heart rate.",
           "sex": "The heart-rate calorie formula differs for men and women.",
-          "efficiency": "Share of the burned energy that reaches the pedals; 20–25 % is typical. Used for the calorie estimate from power."
+          "efficiency": "Share of the burned energy that reaches the pedals; 20–25 % is typical. Used for the calorie estimate from power.",
+          "weekly_goal": "Activity minutes per week: minutes in zones 2–3 count once, zones 4–5 twice. 150 is the usual health guideline. 0 hides the goal."
         }
       }
     },
@@ -55,7 +57,8 @@
           "weight": "Weight",
           "birth_year": "Year of birth",
           "sex": "Sex",
-          "efficiency": "Efficiency"
+          "efficiency": "Efficiency",
+          "weekly_goal": "Weekly goal"
         },
         "data_description": {
           "band_address": "Optional. A Mi Band or Amazfit band that broadcasts heart rate: pick it from the list or type its Bluetooth address. Home Assistant reads it from every Bluetooth adapter and proxy. Takes priority over the heart-rate sensor.",
@@ -67,7 +70,8 @@
           "weight": "For the calorie estimate from heart rate.",
           "birth_year": "For the calorie estimate from heart rate.",
           "sex": "The heart-rate calorie formula differs for men and women.",
-          "efficiency": "Share of the burned energy that reaches the pedals; 20–25 % is typical. Used for the calorie estimate from power."
+          "efficiency": "Share of the burned energy that reaches the pedals; 20–25 % is typical. Used for the calorie estimate from power.",
+          "weekly_goal": "Activity minutes per week: minutes in zones 2–3 count once, zones 4–5 twice. 150 is the usual health guideline. 0 hides the goal."
         },
         "sections": {
           "export": {

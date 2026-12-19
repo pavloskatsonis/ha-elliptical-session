@@ -41,6 +41,9 @@ connected, so the whole session runs from Home Assistant:
   waits for you to wake it.
 - **Reconnects by itself:** if the connection drops during a session, it reconnects and
   restores the level. The session keeps going.
+- **Training insight:** time in each heart-rate zone per session, this week's totals
+  against a goal, 12-week trends and a check on your maximum heart rate. See
+  [Training insight](#training-insight).
 - **Calories:** estimated from the work you did and from your heart rate, and the two
   combined. See [Calories](#calories).
 - **Heart-rate recovery:** after Stop, it measures how fast your heart rate drops in the
@@ -199,6 +202,27 @@ esp32_ble_tracker:
 
 On a proxy with Wi-Fi, keep the window at 600 ms or below (ESPHome warns otherwise); Wi-Fi
 shares the radio. On Ethernet, `interval: 1100ms` and `window: 1100ms` listens all the time.
+
+## Training insight
+
+- **Time in zones:** every session records the minutes in each heart-rate zone. It shows as
+  a coloured bar under each session in History, and with the minutes per zone on the
+  graphs (live and for past sessions).
+- **This week:** sessions, minutes and calories since Monday, plus **activity minutes**
+  against a weekly goal (default 150, under **Configure**; 0 hides it). Minutes in zones 2–3
+  count once and in zones 4–5 twice, as in the usual health guideline (150 minutes moderate
+  or 75 vigorous a week). Sessions without heart rate count their pedalling minutes.
+- **Trends** (the *trends* link next to This week): the last 12 weeks of activity minutes,
+  calories, **efficiency** and **recovery**. Efficiency is average power ÷ average heart
+  rate while pedalling, in W per bpm: when it rises, you produce more power for the same
+  heart rate, the clearest sign of improving fitness. It needs at least 5 minutes of
+  pedalling with heart rate. Recovery is the average graded 1-minute recovery of the week.
+- **Maximum heart rate check:** if 2 of your last 10 sessions peaked at least 2 bpm above
+  the maximum you set, the card suggests raising it. The zones are only as good as that
+  number.
+
+Sessions recorded before 1.8.0 get their zones and efficiency calculated from their saved
+samples at the first start.
 
 ## Calories
 

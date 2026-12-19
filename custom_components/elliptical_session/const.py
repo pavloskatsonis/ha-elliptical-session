@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "elliptical_session"
-VERSION = "1.7.2"
+VERSION = "1.8.0"
 
 PLATFORMS = ["sensor", "select", "number", "text", "button"]
 
@@ -23,6 +23,7 @@ CONF_WEIGHT = "weight"
 CONF_BIRTH_YEAR = "birth_year"
 CONF_SEX = "sex"
 CONF_EFFICIENCY = "efficiency"
+CONF_WEEKLY_GOAL = "weekly_goal"
 CONF_NC_URL = "nc_url"
 CONF_NC_USER = "nc_user"
 CONF_NC_PASSWORD = "nc_password"

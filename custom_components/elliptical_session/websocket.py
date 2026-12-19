@@ -17,6 +17,7 @@ from .const import DOMAIN
 def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_sessions)
     websocket_api.async_register_command(hass, ws_session)
+    websocket_api.async_register_command(hass, ws_stats)
 
 
 def _controller(hass: HomeAssistant, entry_id: str | None):
@@ -53,3 +54,16 @@ async def ws_session(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         return
     samples = await c.archive.async_samples(msg["session_id"])
     connection.send_result(msg["id"], {"summary": summary, "samples": samples})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/stats", vol.Optional("entry_id"): str, vol.Optional("weeks", default=12): int}
+)
+@callback
+def ws_stats(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Weekly totals and trends, oldest week first."""
+    c = _controller(hass, msg.get("entry_id"))
+    if c is None:
+        connection.send_error(msg["id"], "not_found", "Elliptical Session isn't set up")
+        return
+    connection.send_result(msg["id"], c.stats(max(1, min(msg["weeks"], 104))))

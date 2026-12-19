@@ -53,6 +53,8 @@ class SessionSensor(EllipticalEntity, SensorEntity):
             "exports": c.export_destinations if c.export_formats else [],
             "export_status": c.export_status,
             "recovery": c.recovery,
+            "weekly_goal": c.weekly_goal,
+            "max_hr_hint": c.max_hr_hint,
             "entry_id": c.entry.entry_id,
             "card_version": VERSION,
             "entities": c.card_entities(),
@@ -80,7 +82,7 @@ class HeartRateSensor(EllipticalEntity, SensorEntity):
     _attr_native_unit_of_measurement = "bpm"
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_icon = "mdi:heart-pulse"
-    _unrecorded_attributes = frozenset({"zone_bounds", "max_heart_rate"})
+    _unrecorded_attributes = frozenset({"zone_bounds", "max_heart_rate", "zone_seconds"})
 
     def __init__(self, controller) -> None:
         super().__init__(controller, "heart_rate")
@@ -102,6 +104,7 @@ class HeartRateSensor(EllipticalEntity, SensorEntity):
             "average": c.hr_average,
             "peak": c.hr_peak,
             "source": c.heart_rate_source,
+            "zone_seconds": c.zone_seconds,
         }
 
 

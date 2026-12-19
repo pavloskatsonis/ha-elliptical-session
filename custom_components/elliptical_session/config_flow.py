@@ -37,6 +37,7 @@ from .const import (
     CONF_BIRTH_YEAR,
     CONF_SEX,
     CONF_EFFICIENCY,
+    CONF_WEEKLY_GOAL,
     CONF_DEVICE_ID,
     CONF_DISCONNECT_MINUTES,
     CONF_HR_ENTITY,
@@ -50,6 +51,7 @@ from .const import (
 
 
 from .energy import DEFAULT_EFFICIENCY
+from .insights import DEFAULT_WEEKLY_GOAL
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -111,6 +113,9 @@ def _settings_schema(defaults: dict[str, Any], bands: list[dict[str, str]] | Non
         vol.Required(CONF_EFFICIENCY, default=defaults.get(CONF_EFFICIENCY, DEFAULT_EFFICIENCY)): selector.NumberSelector(
             selector.NumberSelectorConfig(min=15, max=30, step=1, unit_of_measurement="%", mode=selector.NumberSelectorMode.BOX)
         ),
+        vol.Required(CONF_WEEKLY_GOAL, default=defaults.get(CONF_WEEKLY_GOAL, DEFAULT_WEEKLY_GOAL)): selector.NumberSelector(
+            selector.NumberSelectorConfig(min=0, max=1000, step=5, unit_of_measurement="min", mode=selector.NumberSelectorMode.BOX)
+        ),
     }
 
 
@@ -122,7 +127,7 @@ def _suggest(defaults: dict[str, Any], key: str) -> dict:
 def _clean(data: dict[str, Any]) -> dict[str, Any]:
     out = dict(data)
     out[CONF_MAX_HR] = int(out[CONF_MAX_HR])
-    for key, cast in ((CONF_WEIGHT, float), (CONF_BIRTH_YEAR, int), (CONF_EFFICIENCY, int)):
+    for key, cast in ((CONF_WEIGHT, float), (CONF_BIRTH_YEAR, int), (CONF_EFFICIENCY, int), (CONF_WEEKLY_GOAL, int)):
         if out.get(key) in (None, ""):
             out.pop(key, None)
         else:

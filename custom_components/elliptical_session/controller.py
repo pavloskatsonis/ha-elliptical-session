@@ -23,7 +23,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import energy as energy_mod, recovery as rec_mod
+from . import energy as energy_mod, insights, recovery as rec_mod
 from .archive import MIN_ARCHIVE_SECONDS, SessionArchive, build_csv, build_tcx, file_stem, summarize
 from .nextcloud import NextcloudClient, NextcloudError
 from .const import (
@@ -47,6 +47,7 @@ from .const import (
     CONF_BIRTH_YEAR,
     CONF_SEX,
     CONF_EFFICIENCY,
+    CONF_WEEKLY_GOAL,
     CONF_DEVICE_ID,
     CONF_DISCONNECT_MINUTES,
     CONF_HR_ENTITY,
@@ -265,6 +266,40 @@ class SessionController:
         return self._last_energy
 
     @property
+    def weekly_goal(self) -> int:
+        return int(self.options.get(CONF_WEEKLY_GOAL, insights.DEFAULT_WEEKLY_GOAL))
+
+    @property
+    def zone_seconds(self) -> list[int] | None:
+        """Time in each heart-rate zone so far (running session)."""
+        return insights.session_insight(self.samples, self.max_hr)["zones_s"] if self.active else None
+
+    @property
+    def max_hr_hint(self) -> dict[str, Any] | None:
+        return insights.max_hr_hint(self.archive.sessions, self.max_hr)
+
+    def stats(self, weeks: int = 12) -> dict[str, Any]:
+        return {
+            "goal": self.weekly_goal,
+            "max_hr": self.max_hr,
+            "weeks": insights.weekly(self.archive.sessions, weeks, time.time()),
+            "max_hr_hint": self.max_hr_hint,
+        }
+
+    async def _backfill_insights(self) -> None:
+        """Zones and efficiency for sessions recorded before 1.8.0."""
+        changed = False
+        for sm in list(self.archive.sessions):
+            if "zones_s" in sm:
+                continue
+            samples = await self.archive.async_samples(sm["id"])
+            sm.update(insights.session_insight(samples, sm.get("max_hr_setting") or self.max_hr))
+            changed = True
+        if changed:
+            self.archive._save()  # noqa: SLF001
+            self._notify()
+
+    @property
     def measure_recovery(self) -> bool:
         return bool(self.options.get(CONF_RECOVERY, True))
 
@@ -278,6 +313,7 @@ class SessionController:
         # a recovery that a restart interrupted: export the session without it
         if any(s.pop("recovery_pending", None) for s in self.archive.sessions):
             self.archive._save()  # noqa: SLF001
+        self.entry.async_create_background_task(self.hass, self._backfill_insights(), f"{DOMAIN} insights")
         if self.active:
             self.samples = await self.archive.async_load_current()
 
@@ -828,6 +864,7 @@ class SessionController:
             "max_hr_setting": self.max_hr,
         }
         summary = summarize(samples, meta)
+        summary.update(insights.session_insight(samples, self.max_hr))
         est = energy_mod.estimate(samples, self.profile)
         self._last_energy = est
         summary.update(

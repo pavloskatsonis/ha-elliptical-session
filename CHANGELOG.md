@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.0
+- Time in each heart-rate zone per session: a coloured bar in History, and minutes per zone
+  on the live and past sessions' graphs.
+- This week: sessions, minutes, calories and activity minutes against a weekly goal
+  (zones 2–3 count once, 4–5 twice; default 150, under **Configure**).
+- Trends over 12 weeks: activity minutes, calories, efficiency (average power ÷ average
+  heart rate) and heart-rate recovery.
+- The card suggests raising your maximum heart rate when recent sessions keep going above it.
+- Older sessions get zones and efficiency from their saved samples at the first start.
+- New websocket command `elliptical_session/stats`.
+
 ## 1.7.2
 - Calories: two independent estimates, from the work at the pedals (power over time, at an
   adjustable efficiency, default 22 %) and from heart rate (Keytel 2005, from your weight,
