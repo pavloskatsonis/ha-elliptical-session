@@ -41,6 +41,8 @@ connected, so the whole session runs from Home Assistant:
   waits for you to wake it.
 - **Reconnects by itself:** if the connection drops during a session, it reconnects and
   restores the level. The session keeps going.
+- **Calories:** estimated from the work you did and from your heart rate, and the two
+  combined. See [Calories](#calories).
 - **Heart-rate recovery:** after Stop, it measures how fast your heart rate drops in the
   2 minutes after the pedals stop, and rates it. See
   [Heart-rate recovery](#heart-rate-recovery).
@@ -104,6 +106,7 @@ The integration creates one device, **Elliptical**:
 |---|---|
 | `sensor.elliptical_session` | idle / running / paused / finished. Its attributes carry what the card needs. |
 | `sensor.elliptical_elapsed` | Session time in seconds, with pauses left out. |
+| `sensor.elliptical_calories` | Calories of the session, with `from_work`, `from_heart_rate`, `console` and `work_kj` attributes. |
 | `sensor.elliptical_heart_rate` | Heart rate, with `zone`, `zone_bounds`, `average`, `peak` and `source` attributes. |
 | `select.elliptical_program` | The program. |
 | `number.elliptical_duration`, `_level_min`, `_level_max`, `_target_heart_rate` | Program settings. A duration of 0 means no limit, in Manual and Heart rate only. |
@@ -196,6 +199,26 @@ esp32_ble_tracker:
 
 On a proxy with Wi-Fi, keep the window at 600 ms or below (ESPHome warns otherwise); Wi-Fi
 shares the radio. On Ethernet, `interval: 1100ms` and `window: 1100ms` listens all the time.
+
+## Calories
+
+The console's calorie count knows the work you do but not your body (it never gets your
+weight through this integration). A band knows your body and heart rate but not the
+machine. The integration makes two independent estimates and averages them:
+
+- **From work:** the console's power, added up second by second, is the work at the pedals
+  in kJ. The body turns about 20–25 % of the energy it burns into such work, so calories =
+  work ÷ efficiency. The efficiency defaults to 22 % and can be changed under **Configure**.
+- **From heart rate:** the Keytel equation (J Sports Sci 2005, without VO2max), from heart
+  rate, weight, age and sex. It needs your **weight**, **year of birth** and **sex** under
+  **Configure**, and heart rate for at least half the session.
+
+The **Calories** tile shows the average, or the one estimate available, or the console's
+number if neither works. The line under the graphs' title shows all three:
+`312 kcal · work 300 · heart rate 324 · console 164`. Both estimates include what your
+body burns at rest anyway; bands often show only "active" calories, so theirs is usually
+lower. The average is what goes into the History list, the logbook and the TCX export; the
+CSV keeps the console's running count per second.
 
 ## Heart-rate recovery
 

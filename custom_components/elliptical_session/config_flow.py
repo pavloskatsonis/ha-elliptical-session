@@ -33,6 +33,10 @@ from .const import (
     CONF_AUTO_CONNECT,
     CONF_AUTO_START,
     CONF_RECOVERY,
+    CONF_WEIGHT,
+    CONF_BIRTH_YEAR,
+    CONF_SEX,
+    CONF_EFFICIENCY,
     CONF_DEVICE_ID,
     CONF_DISCONNECT_MINUTES,
     CONF_HR_ENTITY,
@@ -44,6 +48,8 @@ from .const import (
     DOMAIN,
 )
 
+
+from .energy import DEFAULT_EFFICIENCY
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -91,12 +97,38 @@ def _settings_schema(defaults: dict[str, Any], bands: list[dict[str, str]] | Non
         vol.Required(CONF_AUTO_CONNECT, default=defaults.get(CONF_AUTO_CONNECT, True)): selector.BooleanSelector(),
         vol.Required(CONF_AUTO_START, default=defaults.get(CONF_AUTO_START, True)): selector.BooleanSelector(),
         vol.Required(CONF_RECOVERY, default=defaults.get(CONF_RECOVERY, True)): selector.BooleanSelector(),
+        **{
+            vol.Optional(key, **_suggest(defaults, key)): sel
+            for key, sel in (
+                (CONF_WEIGHT, selector.NumberSelector(selector.NumberSelectorConfig(
+                    min=30, max=250, step=0.5, unit_of_measurement="kg", mode=selector.NumberSelectorMode.BOX))),
+                (CONF_BIRTH_YEAR, selector.NumberSelector(selector.NumberSelectorConfig(
+                    min=1920, max=2025, step=1, mode=selector.NumberSelectorMode.BOX))),
+                (CONF_SEX, selector.SelectSelector(selector.SelectSelectorConfig(
+                    options=["male", "female"], translation_key="sex", mode=selector.SelectSelectorMode.DROPDOWN))),
+            )
+        },
+        vol.Required(CONF_EFFICIENCY, default=defaults.get(CONF_EFFICIENCY, DEFAULT_EFFICIENCY)): selector.NumberSelector(
+            selector.NumberSelectorConfig(min=15, max=30, step=1, unit_of_measurement="%", mode=selector.NumberSelectorMode.BOX)
+        ),
     }
+
+
+def _suggest(defaults: dict[str, Any], key: str) -> dict:
+    value = defaults.get(key)
+    return {"description": {"suggested_value": value}} if value not in (None, "") else {}
 
 
 def _clean(data: dict[str, Any]) -> dict[str, Any]:
     out = dict(data)
     out[CONF_MAX_HR] = int(out[CONF_MAX_HR])
+    for key, cast in ((CONF_WEIGHT, float), (CONF_BIRTH_YEAR, int), (CONF_EFFICIENCY, int)):
+        if out.get(key) in (None, ""):
+            out.pop(key, None)
+        else:
+            out[key] = cast(out[key])
+    if not out.get(CONF_SEX):
+        out.pop(CONF_SEX, None)
     out[CONF_DISCONNECT_MINUTES] = int(out[CONF_DISCONNECT_MINUTES])
     if not out.get(CONF_HR_ENTITY):
         out.pop(CONF_HR_ENTITY, None)

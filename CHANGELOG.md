@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.2
+- Calories: two independent estimates, from the work at the pedals (power over time, at an
+  adjustable efficiency, default 22 %) and from heart rate (Keytel 2005, from your weight,
+  age and sex), averaged. The card's **Calories** tile shows the result; the line under
+  the graphs' title shows both estimates and the console's own number.
+- New sensor `sensor.elliptical_calories`. Sessions store all three values; the History
+  list, logbook and TCX export use the combined one.
+- New settings under **Configure**: weight, year of birth, sex, efficiency.
+
 ## 1.7.1
 - Heart-rate recovery: after Stop, the integration measures how fast your heart rate drops
   in the 2 minutes after the pedals stop (counted from the last pedal stroke), and grades

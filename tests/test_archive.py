@@ -44,7 +44,9 @@ async def test_session_is_recorded_and_archived(hass: HomeAssistant, setup) -> N
     assert len(c.archive.sessions) == 1
     s = c.archive.sessions[0]
     assert s["program"] == "Rolling hills" and s["active_seconds"] == 90
-    assert s["distance_m"] == 234 and s["energy_kcal"] == 9
+    assert s["distance_m"] == 234 and s["energy_console_kcal"] == 9
+    # no body data configured: the estimate is the work-based one alone
+    assert s["energy_kcal"] == s["energy_work_kcal"] == 12 and s["energy_hr_kcal"] is None
     assert s["hr_avg"] == 114 and s["hr_max"] == 118
     assert s["cadence_avg"] == 62 and s["power_max"] == 126
     samples = await c.archive.async_samples(s["id"])

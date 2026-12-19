@@ -12,7 +12,11 @@
           "disconnect_minutes": "Disconnect after a session (minutes)",
           "auto_connect": "Connect when the console wakes up",
           "auto_start": "Start a session when you begin pedalling",
-          "recovery": "Measure heart-rate recovery after a session"
+          "recovery": "Measure heart-rate recovery after a session",
+          "weight": "Weight",
+          "birth_year": "Year of birth",
+          "sex": "Sex",
+          "efficiency": "Efficiency"
         },
         "data_description": {
           "band_address": "Optional. A Mi Band or Amazfit band that broadcasts heart rate: pick it from the list or type its Bluetooth address. Home Assistant reads it from every Bluetooth adapter and proxy. Takes priority over the heart-rate sensor.",
@@ -21,7 +25,11 @@
           "disconnect_minutes": "Home Assistant connects to the elliptical on Start and lets go this long after the session ends.",
           "auto_connect": "Home Assistant connects as soon as the console starts advertising (press a key or pedal), so Start is instant.",
           "auto_start": "Once connected, a few seconds of pedalling starts a session with the selected program.",
-          "recovery": "After Stop, keeps reading the heart rate for 2 minutes from the moment the pedals stop, and rates how fast it drops. Stand still (or sit) the same way each time."
+          "recovery": "After Stop, keeps reading the heart rate for 2 minutes from the moment the pedals stop, and rates how fast it drops. Stand still (or sit) the same way each time.",
+          "weight": "For the calorie estimate from heart rate.",
+          "birth_year": "For the calorie estimate from heart rate.",
+          "sex": "The heart-rate calorie formula differs for men and women.",
+          "efficiency": "Share of the burned energy that reaches the pedals; 20–25 % is typical. Used for the calorie estimate from power."
         }
       }
     },
@@ -43,7 +51,11 @@
           "disconnect_minutes": "Disconnect after a session (minutes)",
           "auto_connect": "Connect when the console wakes up",
           "auto_start": "Start a session when you begin pedalling",
-          "recovery": "Measure heart-rate recovery after a session"
+          "recovery": "Measure heart-rate recovery after a session",
+          "weight": "Weight",
+          "birth_year": "Year of birth",
+          "sex": "Sex",
+          "efficiency": "Efficiency"
         },
         "data_description": {
           "band_address": "Optional. A Mi Band or Amazfit band that broadcasts heart rate: pick it from the list or type its Bluetooth address. Home Assistant reads it from every Bluetooth adapter and proxy. Takes priority over the heart-rate sensor.",
@@ -51,7 +63,11 @@
           "max_hr": "Zones: 0 below 50 %, 1 50–60 %, 2 60–70 %, 3 70–80 %, 4 80–90 %, 5 90 % and above.",
           "auto_connect": "Home Assistant connects as soon as the console starts advertising (press a key or pedal), so Start is instant.",
           "auto_start": "Once connected, a few seconds of pedalling starts a session with the selected program.",
-          "recovery": "After Stop, keeps reading the heart rate for 2 minutes from the moment the pedals stop, and rates how fast it drops. Stand still (or sit) the same way each time."
+          "recovery": "After Stop, keeps reading the heart rate for 2 minutes from the moment the pedals stop, and rates how fast it drops. Stand still (or sit) the same way each time.",
+          "weight": "For the calorie estimate from heart rate.",
+          "birth_year": "For the calorie estimate from heart rate.",
+          "sex": "The heart-rate calorie formula differs for men and women.",
+          "efficiency": "Share of the burned energy that reaches the pedals; 20–25 % is typical. Used for the calorie estimate from power."
         },
         "sections": {
           "export": {
@@ -120,6 +136,9 @@
       },
       "heart_rate": {
         "name": "Heart rate"
+      },
+      "energy": {
+        "name": "Calories"
       }
     },
     "select": {
@@ -211,6 +230,14 @@
           "name": "Change",
           "description": "Levels to add (negative to lower)."
         }
+      }
+    }
+  },
+  "selector": {
+    "sex": {
+      "options": {
+        "male": "Male",
+        "female": "Female"
       }
     }
   }

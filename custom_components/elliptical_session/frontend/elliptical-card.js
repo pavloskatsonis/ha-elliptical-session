@@ -8,7 +8,7 @@
  *   graph: true                         # optional, session graphs
  */
 
-const CARD_VERSION = "2.6.0";
+const CARD_VERSION = "2.7.0";
 const DOMAIN = "elliptical_session";
 const MAX_LEVEL = 32;
 
@@ -88,6 +88,7 @@ class EllipticalCard extends HTMLElement {
       session: id,
       elapsed: e.elapsed,
       heart: e.heart_rate,
+      calories: e.energy,
       program: e.program,
       duration: e.duration,
       lo: e.level_min,
@@ -258,6 +259,10 @@ class EllipticalCard extends HTMLElement {
         win: { start: sm.start * 1000, end: (sm.end || last) * 1000 },
         hrBand: false,
         closable: true,
+        sub: (() => {
+          const b = this._kcalBreakdown(sm.energy_work_kcal, sm.energy_hr_kcal, sm.energy_console_kcal);
+          return b && sm.energy_kcal != null ? `${sm.energy_kcal} kcal · ${b}` : "";
+        })(),
         label: `${this._fmtDay(sm.start)} · ${sm.program}${
           sm.recovery && sm.recovery.status === "done"
             ? ` · recovery −${sm.recovery.hrr1} / −${sm.recovery.hrr2} bpm${sm.recovery.grade ? ` (${sm.recovery.grade})` : ""}`
@@ -654,6 +659,13 @@ class EllipticalCard extends HTMLElement {
       win: this._win,
       hrBand: m.program === HR_PROGRAM,
       label: `Session · ${m.state === "finished" ? "last session" : "live"}`,
+      sub: (() => {
+        const st = this._st("calories");
+        if (!st || !this._ok("calories")) return "";
+        const a = st.attributes || {};
+        const b = this._kcalBreakdown(a.from_work, a.from_heart_rate, a.console);
+        return b ? `${Math.round(Number(st.state))} kcal · ${b}` : "";
+      })(),
     };
   }
 
@@ -813,6 +825,7 @@ class EllipticalCard extends HTMLElement {
         <div class="gtitle">${view.label}${
           view.closable ? ` · <a class="lnk" data-action="history-close">back to ${this._series ? "current" : "list"}</a>` : ""
         }</div>
+        ${view.sub ? `<div class="gsub">🔥 ${view.sub}</div>` : ""}
         ${body}
         <div class="gt"><span>0:00</span><span>${mid}</span><span>${fmtClock(span)}</span></div>
       </div>`;
@@ -859,6 +872,16 @@ class EllipticalCard extends HTMLElement {
       <span class="rt">Recovery not measured: ${WHY[r.reason] || "cancelled"}</span></div>`;
   }
 
+  // "work 300 · heart rate 324 · console 210" (the two estimates, and the console's own)
+  _kcalBreakdown(work, hr, console) {
+    const parts = [
+      work != null ? `work ${work}` : "",
+      hr != null ? `heart rate ${hr}` : "",
+      console != null ? `console ${console}` : "",
+    ].filter(Boolean);
+    return parts.length > 1 ? parts.join(" · ") : "";
+  }
+
   _metric(label, value, unit) {
     return `<div class="metric"><div class="mv">${value}<small>${unit || ""}</small></div><div class="ml">${label}</div></div>`;
   }
@@ -880,7 +903,9 @@ class EllipticalCard extends HTMLElement {
       this._metric(rateKey === "stepRate" ? "Steps" : "Cadence", n(rateKey), " /min") +
       (hrTile ? "" : this._metric("Speed", n("speed", 1), " km/h")) +
       this._metric("Distance", dist, " km") +
-      this._metric("Energy", n("energy"), " kcal");
+      (this._ok("calories")
+        ? this._metric("Calories", n("calories"), " kcal")
+        : this._metric("Energy", n("energy"), " kcal"));
     return out;
   }
 
@@ -1047,6 +1072,7 @@ class EllipticalCard extends HTMLElement {
       }
       .graphs { touch-action: pan-y; }
       .gtitle { font-size: .85em; color: var(--secondary-text-color); margin-bottom: 4px; }
+      .gsub { font-size: .8em; color: var(--secondary-text-color); margin: -2px 0 6px; font-variant-numeric: tabular-nums; }
       .gp { margin-bottom: 8px; }
       .gh { display:flex; align-items:baseline; gap: 8px; font-size: .85em; }
       .gh .key { width: 14px; height: 3px; border-radius: 2px; align-self: center; }

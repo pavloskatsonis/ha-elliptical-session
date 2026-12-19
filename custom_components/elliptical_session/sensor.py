@@ -18,7 +18,7 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: EllipticalConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     c = entry.runtime_data
-    async_add_entities([SessionSensor(c), ElapsedSensor(c), HeartRateSensor(c)])
+    async_add_entities([SessionSensor(c), ElapsedSensor(c), HeartRateSensor(c), EnergySensor(c)])
 
 
 class SessionSensor(EllipticalEntity, SensorEntity):
@@ -102,4 +102,29 @@ class HeartRateSensor(EllipticalEntity, SensorEntity):
             "average": c.hr_average,
             "peak": c.hr_peak,
             "source": c.heart_rate_source,
+        }
+
+
+class EnergySensor(EllipticalEntity, SensorEntity):
+    """Calories of the session: the average of the work-based and heart-rate-based estimates."""
+
+    _attr_native_unit_of_measurement = "kcal"
+    _attr_icon = "mdi:fire"
+
+    def __init__(self, controller) -> None:
+        super().__init__(controller, "energy")
+
+    @property
+    def native_value(self) -> int | None:
+        est = self.controller.energy
+        return est["kcal"] if est else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        est = self.controller.energy or {}
+        return {
+            "from_work": est.get("kcal_work"),
+            "from_heart_rate": est.get("kcal_hr"),
+            "console": est.get("kcal_console"),
+            "work_kj": est.get("work_kj"),
         }

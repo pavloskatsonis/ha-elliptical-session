@@ -23,7 +23,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import recovery as rec_mod
+from . import energy as energy_mod, recovery as rec_mod
 from .archive import MIN_ARCHIVE_SECONDS, SessionArchive, build_csv, build_tcx, file_stem, summarize
 from .nextcloud import NextcloudClient, NextcloudError
 from .const import (
@@ -43,6 +43,10 @@ from .const import (
     CONF_AUTO_CONNECT,
     CONF_AUTO_START,
     CONF_RECOVERY,
+    CONF_WEIGHT,
+    CONF_BIRTH_YEAR,
+    CONF_SEX,
+    CONF_EFFICIENCY,
     CONF_DEVICE_ID,
     CONF_DISCONNECT_MINUTES,
     CONF_HR_ENTITY,
@@ -187,6 +191,7 @@ class SessionController:
         self.recovery: dict[str, Any] | None = None  # what the card shows
         self._rec: dict[str, Any] | None = None  # the measurement in progress
         self._rec_unsub: Callable[[], None] | None = None
+        self._last_energy: dict[str, Any] | None = None  # the finished session's estimate
         self.address: str | None = None
         self._asleep: bool | None = None  # None = unknown (no Bluetooth info)
         self._pedal_since: float | None = None
@@ -239,6 +244,25 @@ class SessionController:
     @property
     def auto_start(self) -> bool:
         return bool(self.options.get(CONF_AUTO_START, True))
+
+    @property
+    def profile(self) -> dict[str, Any]:
+        """Body data for the calorie estimate (see energy.py)."""
+        o = self.options
+        birth = o.get(CONF_BIRTH_YEAR)
+        return {
+            "weight": o.get(CONF_WEIGHT),
+            "age": dt_util.now().year - int(birth) if birth else None,
+            "sex": o.get(CONF_SEX),
+            "efficiency": o.get(CONF_EFFICIENCY, energy_mod.DEFAULT_EFFICIENCY),
+        }
+
+    @property
+    def energy(self) -> dict[str, Any] | None:
+        """Calories so far (running session) or of the last session."""
+        if self.active:
+            return energy_mod.estimate(self.samples, self.profile) if self.samples else None
+        return self._last_energy
 
     @property
     def measure_recovery(self) -> bool:
@@ -631,6 +655,7 @@ class SessionController:
             )
             self.session["id"] = str(int(self.session["start_ts"] * 1000))
             self.samples = []
+            self._last_energy = None
             if self.settings["program"] in OPEN_ENDED_PROGRAMS:
                 level = _clamp(int(min(self.settings["level_min"], self.settings["level_max"])), 1, MAX_LEVEL)
                 self.session["applied"] = level
@@ -747,7 +772,8 @@ class SessionController:
     def _log_session(self, completed: bool) -> None:
         s = self.elapsed
         dist = (self._num("distance") or 0) / 1000
-        kcal = int(self._num("energy") or 0)
+        est = energy_mod.estimate(self.samples, self.profile) if self.samples else {}
+        kcal = int(est.get("kcal") or self._num("energy") or 0)
         msg = (
             f"{'completed' if completed else 'stopped'} {self.settings['program']} – "
             f"{s // 60}:{s % 60:02d}, {dist:.2f} km, {kcal} kcal"
@@ -802,6 +828,15 @@ class SessionController:
             "max_hr_setting": self.max_hr,
         }
         summary = summarize(samples, meta)
+        est = energy_mod.estimate(samples, self.profile)
+        self._last_energy = est
+        summary.update(
+            energy_kcal=est["kcal"],
+            energy_work_kcal=est["kcal_work"],
+            energy_hr_kcal=est["kcal_hr"],
+            energy_console_kcal=est["kcal_console"],
+            work_kj=est["work_kj"],
+        )
         if recovery_pending:
             summary["recovery_pending"] = True  # exported once the recovery is in
         await self.archive.async_add(summary, samples, self.export_destinations if self.export_formats else [])
@@ -1269,6 +1304,7 @@ class SessionController:
             ("sensor", "session"),
             ("sensor", "elapsed"),
             ("sensor", "heart_rate"),
+            ("sensor", "energy"),
             ("select", "program"),
             ("number", "duration"),
             ("number", "level_min"),
