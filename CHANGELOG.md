@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.1
+- Card: clearer calorie line, "312 kcal (average) · from power 300 · from heart rate 324 ·
+  console's own 164", with tooltips and an ⓘ that explains each number.
+
 ## 1.9.0
 - Events for automations: `elliptical_session_started`, `_paused`, `_resumed`,
   `_finished`, `_zone_changed` and `_recovery`, with the session's data.

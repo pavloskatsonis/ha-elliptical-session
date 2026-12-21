@@ -280,8 +280,9 @@ machine. The integration makes two independent estimates and averages them:
   **Configure**, and heart rate for at least half the session.
 
 The **Calories** tile shows the average, or the one estimate available, or the console's
-number if neither works. The line under the graphs' title shows all three:
-`312 kcal · work 300 · heart rate 324 · console 164`. Both estimates include what your
+number if neither works. The line under the graphs' title shows all of them:
+`312 kcal (average) · from power 300 · from heart rate 324 · console's own 164`; tap ⓘ for
+an explanation. The console's own number is for comparison only. Both estimates include what your
 body burns at rest anyway; bands often show only "active" calories, so theirs is usually
 lower. The average is what goes into the History list, the logbook and the TCX export; the
 CSV keeps the console's running count per second.

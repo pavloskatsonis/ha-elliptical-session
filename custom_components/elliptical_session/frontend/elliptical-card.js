@@ -8,7 +8,7 @@
  *   graph: true                         # optional, session graphs
  */
 
-const CARD_VERSION = "2.8.0";
+const CARD_VERSION = "2.9.0";
 const DOMAIN = "elliptical_session";
 const MAX_LEVEL = 32;
 
@@ -267,8 +267,7 @@ class EllipticalCard extends HTMLElement {
         hrBand: false,
         closable: true,
         sub: (() => {
-          const b = this._kcalBreakdown(sm.energy_work_kcal, sm.energy_hr_kcal, sm.energy_console_kcal);
-          return b && sm.energy_kcal != null ? `${sm.energy_kcal} kcal · ${b}` : "";
+          return this._kcalLine(sm.energy_kcal, sm.energy_work_kcal, sm.energy_hr_kcal, sm.energy_console_kcal);
         })(),
         zones: sm.zones_s || null,
         ef: sm.ef || null,
@@ -474,6 +473,9 @@ class EllipticalCard extends HTMLElement {
         return this._editCustom(ev, el, m);
       case "history":
         return this._openSession(el.dataset.id);
+      case "kcal-info":
+        this._kcalInfo = !this._kcalInfo;
+        return this._render();
       case "trends":
         this._showTrends = !this._showTrends;
         return this._render();
@@ -683,8 +685,7 @@ class EllipticalCard extends HTMLElement {
         const st = this._st("calories");
         if (!st || !this._ok("calories")) return "";
         const a = st.attributes || {};
-        const b = this._kcalBreakdown(a.from_work, a.from_heart_rate, a.console);
-        return b ? `${Math.round(Number(st.state))} kcal · ${b}` : "";
+        return this._kcalLine(Math.round(Number(st.state)), a.from_work, a.from_heart_rate, a.console);
       })(),
     };
   }
@@ -845,7 +846,7 @@ class EllipticalCard extends HTMLElement {
         <div class="gtitle">${view.label}${
           view.closable ? ` · <a class="lnk" data-action="history-close">back to ${this._series ? "current" : "list"}</a>` : ""
         }</div>
-        ${view.sub ? `<div class="gsub">🔥 ${view.sub}</div>` : ""}
+        ${view.sub || ""}
         ${
           view.zones
             ? `<div class="gzones">${this._zoneStack(view.zones, true)}${
@@ -1002,14 +1003,29 @@ class EllipticalCard extends HTMLElement {
       </div>`;
   }
 
-  // "work 300 · heart rate 324 · console 210" (the two estimates, and the console's own)
-  _kcalBreakdown(work, hr, console) {
+  // "312 kcal (average) · from power 300 · from heart rate 324 · console's own 164", with an ⓘ
+  // that explains them (a tooltip on desktop, a tap on a phone)
+  _kcalLine(kcal, work, hr, console) {
+    const known = [work, hr, console].filter((v) => v != null).length;
+    if (kcal == null || known < 2) return "";
+    const both = work != null && hr != null;
+    const part = (label, v, tip) => (v != null ? `<span title="${tip}">${label} ${v}</span>` : "");
     const parts = [
-      work != null ? `work ${work}` : "",
-      hr != null ? `heart rate ${hr}` : "",
-      console != null ? `console ${console}` : "",
+      `<b title="The calories shown in the tile, History and exports">${kcal} kcal${both ? " (average)" : ""}</b>`,
+      part("from power", work, "The console's power added up over the session, divided by your efficiency (Configure)"),
+      part("from heart rate", hr, "From your heart rate, weight, age and sex (Configure)"),
+      part("console's own", console, "The console's own count, for comparison only: it doesn't know your weight"),
     ].filter(Boolean);
-    return parts.length > 1 ? parts.join(" · ") : "";
+    const info = this._kcalInfo
+      ? `<div class="kinfo">
+          <div><b>${both ? "Average" : "Result"}</b>: ${both ? "of the two estimates, " : ""}shown in the Calories tile, History and exports.</div>
+          <div><b>From power</b>: the work at the pedals ÷ your efficiency (about 22 % of what you burn reaches the pedals).</div>
+          <div><b>From heart rate</b>: a formula using your heart rate, weight, age and sex.</div>
+          <div><b>Console's own</b>: for comparison only. It doesn't know your weight, so it's usually lower.</div>
+          <div>Both estimates include what your body burns at rest, and should land within about 20 % of each other.</div>
+        </div>`
+      : "";
+    return `<div class="gsub kline">🔥 ${parts.join(" · ")} <a class="lnk" data-action="kcal-info" title="What do these mean?">ⓘ</a></div>${info}`;
   }
 
   _metric(label, value, unit) {
@@ -1224,6 +1240,11 @@ class EllipticalCard extends HTMLElement {
       .tgoal { stroke: #66bb6a; stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
       .tline { fill: none; stroke: var(--primary-color); stroke-width: 2; vector-effect: non-scaling-stroke; }
       .tdot { stroke: var(--primary-color); stroke-width: 6; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+      .kline b { font-weight: 600; color: var(--primary-text-color); }
+      .kinfo { font-size: .8em; color: var(--secondary-text-color); background: var(--secondary-background-color);
+               border-radius: 8px; padding: 6px 10px; margin: 0 0 8px; line-height: 1.45; }
+      .kinfo div + div { margin-top: 3px; }
+      .kinfo b { color: var(--primary-text-color); font-weight: 600; }
       .gsub { font-size: .8em; color: var(--secondary-text-color); margin: -2px 0 6px; font-variant-numeric: tabular-nums; }
       .gp { margin-bottom: 8px; }
       .gh { display:flex; align-items:baseline; gap: 8px; font-size: .85em; }
