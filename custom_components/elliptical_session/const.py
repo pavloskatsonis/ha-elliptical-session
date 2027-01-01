@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "elliptical_session"
-VERSION = "1.9.1"
+VERSION = "1.10.0"
 
 PLATFORMS = ["sensor", "select", "number", "text", "button"]
 
@@ -24,6 +24,11 @@ CONF_BIRTH_YEAR = "birth_year"
 CONF_SEX = "sex"
 CONF_EFFICIENCY = "efficiency"
 CONF_WEEKLY_GOAL = "weekly_goal"
+CONF_WAIT_PEDAL = "wait_for_pedalling"
+CONF_AUTO_PAUSE = "auto_pause"
+WAIT_TIMEOUT = 600  # seconds waiting for the first strokes before giving up
+AUTO_PAUSE_SECONDS = 5  # not pedalling this long pauses
+AUTO_RESUME_SECONDS = 2  # pedalling this long resumes an automatic pause
 
 # Events on Home Assistant's event bus, for automations: f"{DOMAIN}_{kind}"
 EVENT_KINDS = ["started", "paused", "resumed", "finished", "zone_changed", "recovery"]
@@ -54,10 +59,11 @@ PEDAL_START_COOLDOWN = 60
 
 # Session states
 STATE_IDLE = "idle"
+STATE_WAITING = "waiting"  # started, the clock waits for the first pedal strokes
 STATE_RUNNING = "running"
 STATE_PAUSED = "paused"
 STATE_FINISHED = "finished"
-SESSION_STATES = [STATE_IDLE, STATE_RUNNING, STATE_PAUSED, STATE_FINISHED]
+SESSION_STATES = [STATE_IDLE, STATE_WAITING, STATE_RUNNING, STATE_PAUSED, STATE_FINISHED]
 
 # Programs. Built-in shapes are on a 1-10 scale and get stretched onto the
 # configured level range; any number of segments works.

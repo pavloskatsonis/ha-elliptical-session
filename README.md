@@ -39,6 +39,11 @@ connected, so the whole session runs from Home Assistant:
 - **Pedal to start:** once connected, a few seconds of pedalling starts a session with the
   selected program. Start on the card works too, even while the console is still dark: it
   waits for you to wake it.
+- **The clock starts with your first strokes:** after Start, the session waits until you
+  pedal (up to 10 minutes), so getting on the elliptical doesn't count.
+- **Auto-pause:** 5 seconds without pedalling pauses the session; pedalling again resumes
+  it. A pause you press yourself stays until you resume. Both can be switched off under
+  **Configure**.
 - **Reconnects by itself:** if the connection drops during a session, it reconnects and
   restores the level. The session keeps going.
 - **Training insight:** time in each heart-rate zone per session, this week's totals
@@ -235,8 +240,8 @@ then e.g. *Session started* or *Heart-rate zone changed* (optionally only for on
 
 | Event | When | Data, besides `entry_id`, `device_id`, `program` |
 |---|---|---|
-| `elliptical_session_started` | a session starts | `duration` (seconds, or empty without a limit) |
-| `elliptical_session_paused` / `_resumed` | pause and resume | `elapsed` |
+| `elliptical_session_started` | the session's clock starts (with the first strokes) | `duration` (seconds, or empty without a limit) |
+| `elliptical_session_paused` / `_resumed` | pause and resume | `elapsed`, `auto` (an automatic pause or resume) |
 | `elliptical_session_finished` | Stop, or the program's end | `completed`, `session_id`, `active_seconds`, `distance_m`, `kcal`, `hr_avg`, `hr_max`, `zones_s`, `recovery` (a recovery measurement follows) |
 | `elliptical_session_zone_changed` | the heart rate stays in a new zone for 10 seconds | `zone` (0–5), `previous`, `heart_rate` |
 | `elliptical_session_recovery` | the heart-rate recovery is measured or cancelled | `status`, `hrr1`, `hrr2`, `hr_stop`, `grade`, `reason`, … |

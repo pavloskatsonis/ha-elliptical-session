@@ -17,7 +17,9 @@
           "birth_year": "Year of birth",
           "sex": "Sex",
           "efficiency": "Efficiency",
-          "weekly_goal": "Weekly goal"
+          "weekly_goal": "Weekly goal",
+          "wait_for_pedalling": "Start the clock with the first pedal strokes",
+          "auto_pause": "Pause when pedalling stops"
         },
         "data_description": {
           "band_address": "Optional. A Mi Band or Amazfit band that broadcasts heart rate: pick it from the list or type its Bluetooth address. Home Assistant reads it from every Bluetooth adapter and proxy. Takes priority over the heart-rate sensor.",
@@ -31,7 +33,9 @@
           "birth_year": "For the calorie estimate from heart rate.",
           "sex": "The heart-rate calorie formula differs for men and women.",
           "efficiency": "Share of the burned energy that reaches the pedals; 20–25 % is typical. Used for the calorie estimate from power.",
-          "weekly_goal": "Activity minutes per week: minutes in zones 2–3 count once, zones 4–5 twice. 150 is the usual health guideline. 0 hides the goal."
+          "weekly_goal": "Activity minutes per week: minutes in zones 2–3 count once, zones 4–5 twice. 150 is the usual health guideline. 0 hides the goal.",
+          "wait_for_pedalling": "After Start, the session waits (up to 10 minutes) until you pedal, then the clock starts.",
+          "auto_pause": "Pauses after 5 seconds without pedalling, and resumes when you pedal again. A pause you press yourself stays until you resume."
         }
       }
     },
@@ -58,7 +62,9 @@
           "birth_year": "Year of birth",
           "sex": "Sex",
           "efficiency": "Efficiency",
-          "weekly_goal": "Weekly goal"
+          "weekly_goal": "Weekly goal",
+          "wait_for_pedalling": "Start the clock with the first pedal strokes",
+          "auto_pause": "Pause when pedalling stops"
         },
         "data_description": {
           "band_address": "Optional. A Mi Band or Amazfit band that broadcasts heart rate: pick it from the list or type its Bluetooth address. Home Assistant reads it from every Bluetooth adapter and proxy. Takes priority over the heart-rate sensor.",
@@ -71,7 +77,9 @@
           "birth_year": "For the calorie estimate from heart rate.",
           "sex": "The heart-rate calorie formula differs for men and women.",
           "efficiency": "Share of the burned energy that reaches the pedals; 20–25 % is typical. Used for the calorie estimate from power.",
-          "weekly_goal": "Activity minutes per week: minutes in zones 2–3 count once, zones 4–5 twice. 150 is the usual health guideline. 0 hides the goal."
+          "weekly_goal": "Activity minutes per week: minutes in zones 2–3 count once, zones 4–5 twice. 150 is the usual health guideline. 0 hides the goal.",
+          "wait_for_pedalling": "After Start, the session waits (up to 10 minutes) until you pedal, then the clock starts.",
+          "auto_pause": "Pauses after 5 seconds without pedalling, and resumes when you pedal again. A pause you press yourself stays until you resume."
         },
         "sections": {
           "export": {
@@ -132,7 +140,8 @@
           "idle": "Ready",
           "running": "Running",
           "paused": "Paused",
-          "finished": "Finished"
+          "finished": "Finished",
+          "waiting": "Waiting for pedalling"
         }
       },
       "elapsed": {

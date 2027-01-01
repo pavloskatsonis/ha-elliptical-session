@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.10.0
+- The clock starts with your first pedal strokes: after Start, the session shows
+  **Waiting** until you pedal (up to 10 minutes; Stop cancels it without recording).
+- Auto-pause: 5 seconds without pedalling pauses the session, and pedalling again for
+  2 seconds resumes it. A pause you press yourself doesn't resume by itself. A dropped
+  connection doesn't pause; it reconnects.
+- Both under **Configure**, on by default. The paused and resumed events carry `auto`.
+
 ## 1.9.1
 - Card: clearer calorie line, "312 kcal (average) · from power 300 · from heart rate 324 ·
   console's own 164", with tooltips and an ⓘ that explains each number.

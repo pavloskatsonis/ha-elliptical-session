@@ -78,6 +78,12 @@ from .const import (
     STATE_IDLE,
     STATE_PAUSED,
     STATE_RUNNING,
+    STATE_WAITING,
+    CONF_WAIT_PEDAL,
+    CONF_AUTO_PAUSE,
+    WAIT_TIMEOUT,
+    AUTO_PAUSE_SECONDS,
+    AUTO_RESUME_SECONDS,
     ZONE_FRACTIONS,
 )
 
@@ -195,6 +201,8 @@ class SessionController:
         self._rec_unsub: Callable[[], None] | None = None
         self._last_energy: dict[str, Any] | None = None  # the finished session's estimate
         self._zone_fired: int | None = None  # last zone announced by zone_changed
+        self._still_since: float | None = None  # auto-pause: pedals still since
+        self._moving_since: float | None = None  # auto-resume: pedalling since
         self._zone_candidate: tuple[int, float] | None = None  # (zone, since)
         self.address: str | None = None
         self._asleep: bool | None = None  # None = unknown (no Bluetooth info)
@@ -330,6 +338,14 @@ class SessionController:
         if changed:
             self.archive._save()  # noqa: SLF001
             self._notify()
+
+    @property
+    def wait_for_pedalling(self) -> bool:
+        return bool(self.options.get(CONF_WAIT_PEDAL, True))
+
+    @property
+    def auto_pause(self) -> bool:
+        return bool(self.options.get(CONF_AUTO_PAUSE, True))
 
     @property
     def measure_recovery(self) -> bool:
@@ -483,7 +499,7 @@ class SessionController:
 
     @property
     def active(self) -> bool:
-        return self.state in (STATE_RUNNING, STATE_PAUSED)
+        return self.state in (STATE_WAITING, STATE_RUNNING, STATE_PAUSED)
 
     @property
     def connected(self) -> bool:
@@ -495,7 +511,7 @@ class SessionController:
 
     @property
     def elapsed(self) -> int:
-        if self.state == STATE_IDLE:
+        if self.state in (STATE_IDLE, STATE_WAITING):
             return 0
         now_s = self.session["mark"] if self.state in (STATE_PAUSED, STATE_FINISHED) else self.console_time
         return max(int(now_s) - int(self.session["base"]), 0)
@@ -668,7 +684,7 @@ class SessionController:
 
     # ------------------------------------------------------------ session control
     async def async_start(self) -> None:
-        if self._busy or self.state == STATE_RUNNING:
+        if self._busy or self.state in (STATE_RUNNING, STATE_WAITING):
             return
         self._busy = True
         if self._rec:
@@ -678,9 +694,11 @@ class SessionController:
                 await self._press("start")
                 self.session["base"] += max(self.console_time - int(self.session["mark"]), 0)
                 self.session["state"] = STATE_RUNNING
+                auto = bool(self.session.pop("auto_paused", False))
+                self._still_since = None
                 self._save()
                 self._notify()
-                self._fire("resumed", elapsed=self.elapsed)
+                self._fire("resumed", elapsed=self.elapsed, auto=auto)
                 await self._run_program()
                 return
 
@@ -693,7 +711,7 @@ class SessionController:
                     ok = await self._connect(CONNECT_TIMEOUT)
                     if not ok:
                         break
-                    if await self._begin_on_console():
+                    if await self._begin_on_console(start=not self.wait_for_pedalling):
                         started = True
                         break
                     _LOGGER.warning("Elliptical: connection dropped while starting (attempt %s)", n + 1)
@@ -714,15 +732,7 @@ class SessionController:
                 raise HomeAssistantError("Couldn't connect to the elliptical")
             persistent_notification.async_dismiss(self.hass, NOTIFICATION_ID)
 
-            self.session.update(
-                self._blank_session()
-                | {
-                    "state": STATE_RUNNING,
-                    "base": self.console_time,
-                    "start_ts": time.time(),
-                }
-            )
-            self.session["id"] = str(int(self.session["start_ts"] * 1000))
+            self.session.update(self._blank_session() | {"state": STATE_WAITING, "wait_ts": time.time()})
             self.samples = []
             self._last_energy = None
             self._zone_fired = self._zone_candidate = None
@@ -735,18 +745,75 @@ class SessionController:
                     _LOGGER.debug("Elliptical: couldn't set the first level", exc_info=True)
             self._save()
             self._notify()
-            self._fire("started", duration=self.total_seconds or None)
-            await self._run_program()
+            if not self.wait_for_pedalling:
+                await self._begin_counting(already_started=True)
         finally:
             self._busy = False
 
-    async def _begin_on_console(self) -> bool:
-        """Reset and start the console's own session. False if the connection dropped."""
+    async def _begin_counting(self, already_started: bool = False) -> None:
+        """The first strokes (or Start, without waiting): start the console's clock and ours."""
+        if not already_started:
+            try:
+                await self._press("start")
+                await asyncio.sleep(START_DELAY)
+            except Exception:  # noqa: BLE001 - try again at the next tick
+                _LOGGER.debug("Elliptical: start on the first strokes failed", exc_info=True)
+                return
+        self.session.update({"state": STATE_RUNNING, "base": self.console_time, "start_ts": time.time()})
+        self.session.pop("wait_ts", None)
+        self.session["id"] = str(int(self.session["start_ts"] * 1000))
+        self._still_since = None
+        self._save()
+        self._notify()
+        self._fire("started", duration=self.total_seconds or None)
+        await self._run_program()
+
+    async def _motion_tick(self) -> None:
+        """Every second: first strokes start the clock; stopping pauses, pedalling resumes."""
+        if self._busy or self._lock.locked():
+            return
+        state = self.state
+        if state == STATE_WAITING:
+            if self._pedalling():
+                self._busy = True
+                try:
+                    await self._begin_counting()
+                finally:
+                    self._busy = False
+            elif time.time() - float(self.session.get("wait_ts") or time.time()) > WAIT_TIMEOUT:
+                _LOGGER.info("Elliptical: nobody started pedalling, session cancelled")
+                await self.async_stop()
+            return
+        if not self.auto_pause or not self.connected:
+            self._still_since = self._moving_since = None
+            return
+        now = time.time()
+        moving = self._pedalling()
+        if state == STATE_RUNNING:
+            if moving:
+                self._still_since = None
+            else:
+                self._still_since = self._still_since or now
+                if now - self._still_since >= AUTO_PAUSE_SECONDS:
+                    self._still_since = None
+                    await self.async_pause(auto=True)
+        elif state == STATE_PAUSED and self.session.get("auto_paused"):
+            if moving:
+                self._moving_since = self._moving_since or now
+                if now - self._moving_since >= AUTO_RESUME_SECONDS:
+                    self._moving_since = None
+                    await self.async_start()
+            else:
+                self._moving_since = None
+
+    async def _begin_on_console(self, start: bool = True) -> bool:
+        """Reset (and start) the console's own session. False if the connection dropped."""
         try:
             await self._press("reset")
             await asyncio.sleep(RESET_DELAY)
-            await self._press("start")
-            await asyncio.sleep(START_DELAY)
+            if start:
+                await self._press("start")
+                await asyncio.sleep(START_DELAY)
         except Exception:  # noqa: BLE001 - unavailable, or the FTMS write failed
             _LOGGER.debug("Elliptical: start sequence failed", exc_info=True)
             return False
@@ -809,18 +876,30 @@ class SessionController:
             _LOGGER.info("Elliptical: reconnected")
             await self._after_reconnect()
 
-    async def async_pause(self) -> None:
+    async def async_pause(self, auto: bool = False) -> None:
         if self.state != STATE_RUNNING:
             return
         self.session["mark"] = self.console_time
         await self._press("pause")
         self.session["state"] = STATE_PAUSED
+        self.session["auto_paused"] = auto  # an automatic pause resumes when pedalling again
+        self._moving_since = None
         self._save()
         self._notify()
-        self._fire("paused", elapsed=self.elapsed)
+        self._fire("paused", elapsed=self.elapsed, auto=auto)
 
     async def async_stop(self, completed: bool = False) -> None:
         if not self.active:
+            return
+        if self.state == STATE_WAITING:  # never started: nothing to record
+            try:
+                await self._press("stop")
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("Elliptical: stop command failed", exc_info=True)
+            self.session.update(self._blank_session())
+            self._save()
+            self._notify()
+            self._schedule_disconnect()
             return
         if self.state == STATE_RUNNING:
             self.session["mark"] = self.console_time
@@ -874,6 +953,7 @@ class SessionController:
 
     # ------------------------------------------------------------ recording & archive
     async def _sample_tick(self, _now=None) -> None:
+        await self._motion_tick()
         if self.state != STATE_RUNNING:
             return
         rate = self._num("step_rate") if "step_rate" in self.ftms else self._num("cadence")

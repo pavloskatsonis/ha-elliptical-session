@@ -8,7 +8,7 @@
  *   graph: true                         # optional, session graphs
  */
 
-const CARD_VERSION = "2.9.0";
+const CARD_VERSION = "2.10.0";
 const DOMAIN = "elliptical_session";
 const MAX_LEVEL = 32;
 
@@ -404,7 +404,7 @@ class EllipticalCard extends HTMLElement {
     const total = Number(a.total_seconds) || 0;
     const elapsed = this._num("elapsed", 0);
     const n = levels.length;
-    const active = state === "running" || state === "paused";
+    const active = state === "running" || state === "paused" || state === "waiting";
     const openEnded = program === "Manual" || program === HR_PROGRAM;
     const hasProgram = n > 0 && total > 0 && !openEnded;
     const segSec = hasProgram ? total / n : 0;
@@ -1126,7 +1126,9 @@ class EllipticalCard extends HTMLElement {
     const remaining = m.total ? Math.max(0, m.total - m.elapsed) : null;
     const stateLabel = m.connecting
       ? "Connecting…"
-      : { idle: "Ready", running: "Running", paused: "Paused", finished: "Finished" }[m.state] || m.state;
+      : m.state === "paused" && this._attrs().auto_paused
+      ? "Paused · pedal to go on"
+      : { idle: "Ready", waiting: "Waiting", running: "Running", paused: "Paused", finished: "Finished" }[m.state] || m.state;
     const showOffset = m.hasProgram && m.program !== "Manual" && m.state !== "idle" && m.offset !== 0;
     const startLabel = m.state === "paused" ? "Resume" : m.state === "finished" ? "New session" : "Start";
 
@@ -1141,7 +1143,10 @@ class EllipticalCard extends HTMLElement {
         </div>
 
         ${
-          m.connected
+          m.connected && m.state === "waiting"
+            ? `<div class="info go"><ha-icon icon="mdi:bike"></ha-icon>
+                <span><b>Start pedalling</b> · the clock starts with your first strokes.</span></div>`
+            : m.connected
             ? !m.active && m.autoStart && !this._recoveryLive(m)
               ? `<div class="info"><ha-icon icon="mdi:bluetooth-connect"></ha-icon>
                   <span>Connected · start pedalling to begin ${m.program}</span></div>`
@@ -1188,7 +1193,7 @@ class EllipticalCard extends HTMLElement {
         <div class="metrics">${this._metrics(m)}</div>
 
         <div class="controls">
-          <button class="ctl go" data-action="start" ${m.state === "running" || m.connecting ? "disabled" : ""}>
+          <button class="ctl go" data-action="start" ${m.state === "running" || m.state === "waiting" || m.connecting ? "disabled" : ""}>
             <ha-icon icon="mdi:play"></ha-icon>${startLabel}</button>
           <button class="ctl" data-action="pause" ${m.state === "running" ? "" : "disabled"}>
             <ha-icon icon="mdi:pause"></ha-icon>Pause</button>
@@ -1286,6 +1291,9 @@ class EllipticalCard extends HTMLElement {
       .dot { width:8px; height:8px; border-radius:50%; background: var(--disabled-text-color, #999); }
       .status.running .dot { background: var(--success-color, #43a047); animation: pulse 1.4s infinite; }
       .status.paused .dot { background: var(--warning-color, #ffa000); }
+      .status.waiting .dot { background: var(--success-color, #43a047); animation: pulse .8s infinite; opacity: .6; }
+      .info.go { color: var(--primary-text-color); }
+      .info.go ha-icon { color: var(--success-color, #43a047); }
       .status.finished .dot { background: var(--primary-color); }
       .status.connecting .dot { background: var(--info-color, #039be5); animation: pulse .8s infinite; }
       @keyframes pulse { 50% { opacity: .3; } }

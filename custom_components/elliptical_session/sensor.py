@@ -53,6 +53,7 @@ class SessionSensor(EllipticalEntity, SensorEntity):
             "exports": c.export_destinations if c.export_formats else [],
             "export_status": c.export_status,
             "recovery": c.recovery,
+            "auto_paused": bool(c.session.get("auto_paused")) and c.state == "paused",
             "weekly_goal": c.weekly_goal,
             "max_hr_hint": c.max_hr_hint,
             "entry_id": c.entry.entry_id,

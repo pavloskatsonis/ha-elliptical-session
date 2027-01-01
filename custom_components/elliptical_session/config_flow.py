@@ -38,6 +38,8 @@ from .const import (
     CONF_SEX,
     CONF_EFFICIENCY,
     CONF_WEEKLY_GOAL,
+    CONF_WAIT_PEDAL,
+    CONF_AUTO_PAUSE,
     CONF_DEVICE_ID,
     CONF_DISCONNECT_MINUTES,
     CONF_HR_ENTITY,
@@ -98,6 +100,8 @@ def _settings_schema(defaults: dict[str, Any], bands: list[dict[str, str]] | Non
         ),
         vol.Required(CONF_AUTO_CONNECT, default=defaults.get(CONF_AUTO_CONNECT, True)): selector.BooleanSelector(),
         vol.Required(CONF_AUTO_START, default=defaults.get(CONF_AUTO_START, True)): selector.BooleanSelector(),
+        vol.Required(CONF_WAIT_PEDAL, default=defaults.get(CONF_WAIT_PEDAL, True)): selector.BooleanSelector(),
+        vol.Required(CONF_AUTO_PAUSE, default=defaults.get(CONF_AUTO_PAUSE, True)): selector.BooleanSelector(),
         vol.Required(CONF_RECOVERY, default=defaults.get(CONF_RECOVERY, True)): selector.BooleanSelector(),
         **{
             vol.Optional(key, **_suggest(defaults, key)): sel
